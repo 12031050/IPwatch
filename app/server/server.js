@@ -14,6 +14,15 @@ const GATEWAY_PREFIX = process.env.GATEWAY_PREFIX || '/app/ipwatch';
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
+// 从 manifest 读取版本号，避免多处硬编码导致与应用实际版本不一致。
+function readManifestVersion() {
+  try {
+    const mf = fs.readFileSync(path.join(__dirname, '..', '..', 'manifest'), 'utf8');
+    const m = mf.match(/^\s*version\s*=\s*(\S+)/m);
+    return m ? m[1] : '0.0.0';
+  } catch (_) { return '0.0.0'; }
+}
+
 initDb(DATA_DIR);
 cleanupRecords();
 
@@ -418,8 +427,10 @@ const server = http.createServer(async (req, res) => {
       }
 
       if (route === '/status' && method === 'GET') {
+        // 版本号从 manifest 读取，避免硬编码导致与应用实际版本不一致。
+        const appVersion = readManifestVersion();
         return sendJson(res, 200, {
-          app: 'IPwatch', version: '0.7.0', node: process.version,
+          app: 'IPwatch', version: appVersion, node: process.version,
           uptime: Math.round(process.uptime()), dataDir: DATA_DIR, user: userid
         });
       }
