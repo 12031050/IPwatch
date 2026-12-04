@@ -1,3 +1,33 @@
 #!/bin/bash
-# IPwatch - upgrade_init（暂无特殊逻辑，预留占位）
+# 升级前：把旧版放在 data-share 共享目录中的 SQLite 数据库迁移到应用私有 var 目录。
+# 旧版通过 TRIM_DATA_SHARE_PATHS 定位数据目录；自本版起统一使用 TRIM_PKGVAR/data。
+# 本脚本在「升级前」执行，此时旧包的环境变量仍有效，可以读到旧共享目录。
+# 采用复制而非移动，旧库保留作为兜底；目标已存在时不覆盖，保证幂等。
+
+OLD_DATA_DIR="${TRIM_DATA_SHARE_PATHS%%:*}"
+NEW_DATA_DIR="${TRIM_PKGVAR}/data"
+
+if [ -n "$OLD_DATA_DIR" ] && [ -f "${OLD_DATA_DIR}/ipwatch.db" ]; then
+  if ! mkdir -p "$NEW_DATA_DIR"; then
+    echo "IPwatch upgrade_init: cannot create data dir ${NEW_DATA_DIR}" > "$TRIM_TEMP_LOGFILE"
+    exit 1
+  fi
+
+  if [ -f "${NEW_DATA_DIR}/ipwatch.db" ]; then
+    echo "IPwatch upgrade_init: target database already exists, keep existing data"
+    exit 0
+  fi
+
+  for suffix in "" "-wal" "-shm"; do
+    src="${OLD_DATA_DIR}/ipwatch.db${suffix}"
+    if [ -f "$src" ]; then
+      if ! cp -p "$src" "${NEW_DATA_DIR}/ipwatch.db${suffix}"; then
+        echo "IPwatch upgrade_init: failed to migrate ipwatch.db${suffix}" > "$TRIM_TEMP_LOGFILE"
+        exit 1
+      fi
+    fi
+  done
+  echo "IPwatch upgrade_init: migrated database from ${OLD_DATA_DIR} to ${NEW_DATA_DIR}"
+fi
+
 exit 0

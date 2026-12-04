@@ -610,13 +610,15 @@ const server = http.createServer(async (req, res) => {
       // ---- 系统备份 / 还原 ----
       if (route === '/backup' && method === 'GET') {
         const db = getDb();
+        // 备份只含「丢了不可恢复」的核心数据：配置、设备、账户、报警记录。
+        // 延迟历史是可再生的过程数据（恢复后重新探测即有），占体积 99.8%，
+        // 上百台时会膨胀到近 1GB 并撑爆还原接口，因此从 v3 起不再写入备份。
         const data = {
-          app: 'ipwatch', backup_version: 2,
+          app: 'ipwatch', backup_version: 3,
           exported_at: Date.now(),
           settings: Object.fromEntries(db.prepare('SELECT key, value FROM settings').all().map(r => [r.key, r.value])),
           hosts: db.prepare('SELECT * FROM hosts ORDER BY id').all(),
           records: db.prepare('SELECT * FROM records ORDER BY id').all(),
-          latency: db.prepare('SELECT * FROM latency_history ORDER BY id').all(),
           users: db.prepare('SELECT username, pass_hash, created_at FROM users ORDER BY id').all()
         };
         return sendJson(res, 200, data);
@@ -625,27 +627,40 @@ const server = http.createServer(async (req, res) => {
         const body = await readBody(req, 50 * 1024 * 1024); // 备份文件最大 50MB
         if (body.app !== 'ipwatch' || !Array.isArray(body.hosts)) return sendJson(res, 400, { error: '不是有效的 IPwatch 备份文件' });
         const db = getDb();
-        db.exec('DELETE FROM records; DELETE FROM hosts; DELETE FROM users; DELETE FROM settings; DELETE FROM latency_history;');
-        if (body.settings && typeof body.settings === 'object') {
-          const ins = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)');
-          for (const [k, v] of Object.entries(body.settings)) ins.run(k, String(v));
+        // v2 及更早备份含 latency，v3 起不再备份。旧备份里的延迟历史直接跳过：
+        // 它占体积 99.8%、是还原卡死白屏的根因，且恢复后重新探测即可再生，不影响数据完整性。
+        const skippedLatency = Array.isArray(body.latency) ? body.latency.length : 0;
+        // 全量还原放进单个事务：避免数十万条逐条自动提交把事件循环卡死数分钟（页面白屏根因）。
+        // 事务内批量插入从分钟级降到亚秒级，且失败可整体回滚，不会留下半截数据。
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          db.exec('DELETE FROM records; DELETE FROM hosts; DELETE FROM users; DELETE FROM settings; DELETE FROM latency_history;');
+          if (body.settings && typeof body.settings === 'object') {
+            const ins = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)');
+            for (const [k, v] of Object.entries(body.settings)) ins.run(k, String(v));
+          }
+          const ih = db.prepare('INSERT INTO hosts (id, name, host, port, interval_s, retries, grp, notify, severity, notify_recovery, maint_enabled, maint_start, maint_end, paused, status, fails, last_change, last_latency, last_check, creator, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+          for (const h of body.hosts) ih.run(h.id, h.name, h.host, h.port, h.interval_s, h.retries, h.grp || '', h.notify || 'default', h.severity || 'warning', h.notify_recovery == null ? -1 : h.notify_recovery, h.maint_enabled || 0, h.maint_start || '', h.maint_end || '', h.paused, h.status, h.fails, h.last_change, h.last_latency, h.last_check, h.creator, h.created_at);
+          const ir = db.prepare('INSERT INTO records (id, host_id, host_name, host_addr, event, start_at, created_at, duration_s, mail_status, mail_detail, wx_status, wx_detail, severity, acked, ack_by, ack_at, note, notify_count, last_notify_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+          for (const r of (body.records || [])) ir.run(r.id, r.host_id, r.host_name, r.host_addr, r.event, r.start_at, r.created_at, r.duration_s, r.mail_status, r.mail_detail, r.wx_status, r.wx_detail, r.severity || '', r.acked || 0, r.ack_by || '', r.ack_at || 0, r.note || '', r.notify_count || 0, r.last_notify_at || 0);
+          const iu = db.prepare('INSERT INTO users (username, pass_hash, created_at) VALUES (?, ?, ?)');
+          for (const u of (body.users || [])) iu.run(u.username, u.pass_hash, u.created_at);
+          db.exec('COMMIT');
+        } catch (e) {
+          try { db.exec('ROLLBACK'); } catch (_) {}
+          throw e;
         }
-        const ih = db.prepare('INSERT INTO hosts (id, name, host, port, interval_s, retries, grp, notify, severity, notify_recovery, maint_enabled, maint_start, maint_end, paused, status, fails, last_change, last_latency, last_check, creator, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-        for (const h of body.hosts) ih.run(h.id, h.name, h.host, h.port, h.interval_s, h.retries, h.grp || '', h.notify || 'default', h.severity || 'warning', h.notify_recovery == null ? -1 : h.notify_recovery, h.maint_enabled || 0, h.maint_start || '', h.maint_end || '', h.paused, h.status, h.fails, h.last_change, h.last_latency, h.last_check, h.creator, h.created_at);
-        const ir = db.prepare('INSERT INTO records (id, host_id, host_name, host_addr, event, start_at, created_at, duration_s, mail_status, mail_detail, wx_status, wx_detail, severity, acked, ack_by, ack_at, note, notify_count, last_notify_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-        for (const r of (body.records || [])) ir.run(r.id, r.host_id, r.host_name, r.host_addr, r.event, r.start_at, r.created_at, r.duration_s, r.mail_status, r.mail_detail, r.wx_status, r.wx_detail, r.severity || '', r.acked || 0, r.ack_by || '', r.ack_at || 0, r.note || '', r.notify_count || 0, r.last_notify_at || 0);
-        if (Array.isArray(body.latency)) {
-          const il = db.prepare('INSERT INTO latency_history (id, host_id, ts, latency, ok) VALUES (?, ?, ?, ?, ?)');
-          for (const l of body.latency) il.run(l.id, l.host_id, l.ts, l.latency, l.ok);
-        }
-        const iu = db.prepare('INSERT INTO users (username, pass_hash, created_at) VALUES (?, ?, ?)');
-        for (const u of (body.users || [])) iu.run(u.username, u.pass_hash, u.created_at);
         // 还原后同步自增序号，避免新记录 ID 冲突
         db.exec("UPDATE sqlite_sequence SET seq = (SELECT MAX(id) FROM hosts) WHERE name = 'hosts';" +
                 "UPDATE sqlite_sequence SET seq = (SELECT MAX(id) FROM records) WHERE name = 'records';" +
                 "UPDATE sqlite_sequence SET seq = (SELECT MAX(id) FROM latency_history) WHERE name = 'latency_history';");
         cleanupRecords();
-        return sendJson(res, 200, { ok: true, hosts: body.hosts.length, records: (body.records || []).length });
+        return sendJson(res, 200, {
+          ok: true,
+          hosts: body.hosts.length,
+          records: (body.records || []).length,
+          skippedLatency
+        });
       }
 
       return sendJson(res, 404, { error: 'unknown api route' });

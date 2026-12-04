@@ -159,8 +159,9 @@ function cleanupRecords() {
   const days = parseInt(getSetting('keep_days') || '90', 10) || 90;
   const ts = Date.now() - days * 86400 * 1000;
   const r = getDb().prepare('DELETE FROM records WHERE created_at < ?').run(ts);
-  // 延迟历史保留 30 天（曲线用，量比报警记录大得多）
-  try { getDb().prepare('DELETE FROM latency_history WHERE ts < ?').run(Date.now() - 30 * 86400 * 1000); } catch (_) {}
+  // 延迟历史保留 7 天：曲线默认只看 24h，7 天足够回溯；采样量远大于报警记录，
+  // 保留过久会让数据库膨胀到数百 MB（上百台尤其明显）。该数据可再生，不进备份。
+  try { getDb().prepare('DELETE FROM latency_history WHERE ts < ?').run(Date.now() - 7 * 86400 * 1000); } catch (_) {}
   return r.changes;
 }
 

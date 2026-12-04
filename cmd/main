@@ -11,10 +11,7 @@ if [ -d "/var/apps/nodejs_v22/target/bin" ]; then
 fi
 
 APP_DIR="${TRIM_APPDEST}/server"
-DATA_DIR="${TRIM_DATA_SHARE_PATHS%%:*}"
-if [ -z "$DATA_DIR" ]; then
-  DATA_DIR="${TRIM_PKGVAR}/data"
-fi
+DATA_DIR="${TRIM_PKGVAR}/data"
 GATEWAY_PREFIX="/app/ipwatch"
 # 端口模式：使用 manifest 声明的 service_port（框架注入 TRIM_SERVICE_PORT）
 PORT="${TRIM_SERVICE_PORT:-5210}"
@@ -46,7 +43,14 @@ start_app() {
   fi
 
   log_msg "Starting IPwatch..."
-  cd "$APP_DIR" || exit 1
+  if [ ! -d "$APP_DIR" ]; then
+    echo "IPwatch: application directory not found: ${APP_DIR}" > "$TRIM_TEMP_LOGFILE"
+    exit 1
+  fi
+  cd "$APP_DIR" || {
+    echo "IPwatch: cannot enter application directory: ${APP_DIR}" > "$TRIM_TEMP_LOGFILE"
+    exit 1
+  }
   DATA_DIR="$DATA_DIR" GATEWAY_PREFIX="$GATEWAY_PREFIX" PORT="$PORT" node server.js >> "$LOG_FILE" 2>&1 &
   echo "$!" > "$PID_FILE"
 }

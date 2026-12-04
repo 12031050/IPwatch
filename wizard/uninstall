@@ -1,0 +1,27 @@
+[
+  {
+    "stepTitle": "卸载选项",
+    "items": [
+      {
+        "type": "select",
+        "field": "wizard_delete_data",
+        "label": "监控数据处理方式",
+        "initValue": "keep",
+        "options": [
+          {
+            "label": "保留数据（推荐）",
+            "value": "keep"
+          },
+          {
+            "label": "删除全部监控数据（不可恢复）",
+            "value": "delete"
+          }
+        ]
+      },
+      {
+        "type": "tips",
+        "helpText": "监控数据包括设备列表、报警记录、账户与访问密码，保存在应用私有目录。选择删除后不可恢复，请先确认已备份。"
+      }
+    ]
+  }
+]

@@ -1,13 +1,27 @@
 #!/bin/bash
-# 卸载前：默认保留监控数据（SQLite 库位于应用声明的 data-share 内），
-# 用户可在卸载后通过文件管理自行清理。本脚本只处理应用自建文件。
+# 卸载前执行：根据用户在 wizard/uninstall 的选择决定是否删除监控数据。
+# 默认保留（wizard_delete_data 未开启），只有明确为 true 才删除数据库文件。
+# 目录边界：只删应用自己创建的库文件，绝不删除 TRIM_PKGVAR 等框架目录。
 
-DATA_DIR="${TRIM_DATA_SHARE_PATHS%%:*}"
-if [ -z "$DATA_DIR" ]; then
-  DATA_DIR="${TRIM_PKGVAR}/data"
-fi
+DATA_DIR="${TRIM_PKGVAR}/data"
 
-if [ -f "${DATA_DIR}/ipwatch.db" ]; then
-  echo "IPwatch uninstall_init: monitoring data kept at ${DATA_DIR}/ipwatch.db"
-fi
+# 默认值保留数据；只有显式 delete 才进入删除分支。任何异常/未设置都按保留处理。
+case "${wizard_delete_data}" in
+  delete|DELETE|Delete)
+    if [ -d "${DATA_DIR}" ]; then
+      rm -f "${DATA_DIR}/ipwatch.db" \
+            "${DATA_DIR}/ipwatch.db-wal" \
+            "${DATA_DIR}/ipwatch.db-shm" \
+            "${DATA_DIR}/ipwatch.db-backup" 2>/dev/null
+      echo "IPwatch uninstall_init: monitoring data deleted by user confirmation"
+    else
+      echo "IPwatch uninstall_init: data dir not found, nothing to delete"
+    fi
+    ;;
+  *)
+    if [ -f "${DATA_DIR}/ipwatch.db" ]; then
+      echo "IPwatch uninstall_init: monitoring data kept at ${DATA_DIR}/ipwatch.db"
+    fi
+    ;;
+esac
 exit 0

@@ -161,12 +161,33 @@ function showLock() {
 }
 async function authCheck() {
   try {
-    const r = await fetch(API + '/auth-check', { headers: token() ? { 'X-Auth-Token': token() } : {} });
-    const d = await r.json();
+    // 8 秒超时：服务在处理大请求时可能暂时无响应，不能无限等待导致页面空白。
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 8000);
+    let r, d;
+    try {
+      r = await fetch(API + '/auth-check', { headers: token() ? { 'X-Auth-Token': token() } : {}, signal: ctl.signal });
+      d = await r.json();
+    } finally { clearTimeout(timer); }
     if (d.needSetup) { showSetup(); return false; }
     if (d.locked && !d.authed) { showLock(); return false; }
     return true;
-  } catch (e) { return true; }
+  } catch (e) {
+    // 网络异常/超时：明确提示，避免静默白屏让用户以为应用坏了。
+    showBootError(e.name === 'AbortError' ? '服务响应超时' : '无法连接服务');
+    return false;
+  }
+}
+
+function showBootError(msg) {
+  const main = document.querySelector('.main') || document.body;
+  main.innerHTML = `<div style="display:flex;align-items:center;justify-content:center;height:100%;flex-direction:column;gap:14px;color:#e0e6ed">
+    <div style="font-size:38px">⚠️</div>
+    <div style="font-size:18px;font-weight:600">${esc(msg)}</div>
+    <div style="font-size:13px;color:#8a95a8">IPwatch 服务暂时不可用，请稍候自动重试或重启应用</div>
+    <button class="btn" onclick="location.reload()" style="margin-top:6px">重新加载</button>
+  </div>`;
+  setTimeout(() => location.reload(), 5000);
 }
 $('#lockGo').addEventListener('click', async () => {
   try {
@@ -579,7 +600,8 @@ $('#restoreFile').addEventListener('change', async e => {
     });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
-    el.innerHTML = `<span class="ok">✓ 还原完成：${d.hosts} 台主机 / ${d.records} 条记录</span>`;
+    const skip = d.skippedLatency ? ` · 已跳过 ${d.skippedLatency.toLocaleString()} 条旧延迟数据（曲线将重新积累）` : '';
+    el.innerHTML = `<span class="ok">✓ 还原完成：${d.hosts} 台主机 / ${d.records} 条记录${skip}</span>`;
     toast('还原完成，页面即将刷新');
     setTimeout(() => location.reload(), 1500);
   } catch (err) { el.innerHTML = `<span class="fail">还原失败：${esc(err.message)}</span>`; }
