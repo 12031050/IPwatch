@@ -52,11 +52,15 @@ IPwatch（IP 哨兵）是一款在飞牛 fnOS 本地运行的主机在线监测�
 
 | 材料 | 位置 | 状态 |
 |---|---|---|
-| 签名安装包 | `ipwatch_v0.8.9-signed.fpk`（Ctp 根目录） | 已就绪，版本 0.8.9，SHA-256 `ad7bdd0f84eb0bca3388bc40f03202ea29500bd1ce94d6d2b9e02149b89c5a55` |
-| 商店截图 1 · 监控总览 | `app/server/public/intro/01-overview.png` | 已就绪 |
-| 商店截图 2 · 设备管理 | `app/server/public/intro/02-hosts.png` | 已就绪 |
-| 商店截图 3 · 报警记录 | `app/server/public/intro/03-records.png` | 已就绪 |
-| 商店截图 4 · 通知配置 | `app/server/public/intro/04-notify.png` | 已就绪 |
+| 签名安装包 | `ipwatch_v0.8.9-signed.fpk`（Ctp 根目录） | 已就绪，版本 0.8.9，SHA-256 `7e48439c16dd912dea63c60409f2194e904761b9deec9ba242f0bae7d09778cc` |
+| 桌面截图 · 监控总览 | `store-shots/desktop-overview.png` (1920×1080) | 已就绪 |
+| 桌面截图 · 设备管理 | `store-shots/desktop-hosts.png` (1920×1080) | 已就绪 |
+| 桌面截图 · 报警记录 | `store-shots/desktop-records.png` (1920×1080) | 已就绪 |
+| 桌面截图 · 通知渠道 | `store-shots/desktop-notify.png` (1920×1080) | 已就绪 |
+| 桌面截图 · 系统设置 | `store-shots/desktop-settings.png` (1920×1080) | 已就绪 |
+| 竖屏截图 · 监控总览 | `store-shots/mobile-overview.png` (834×1112) | 已就绪 |
+| 竖屏截图 · 设备管理 | `store-shots/mobile-hosts.png` (834×1112) | 已就绪 |
+| 竖屏截图 · 报警记录 | `store-shots/mobile-records.png` (834×1112) | 已就绪 |
 | 应用 Logo | `ICON.PNG`（64×64）、`ICON_256.PNG`（256×256） | 已就绪，符合官方尺寸规范 |
 | 隐私政策 / 用户协议 | `PRIVACY.md` | 已就绪，说明本地存储、账户凭据、通知外发与用户权利 |
 | 开发者展示名称 | 梦非常浪漫 | 与 manifest 的 maintainer / distributor 一致 |
