@@ -54,7 +54,7 @@ IPwatch（IP 哨兵）是一款在飞牛 fnOS 本地运行的主机在线监测�
 
 | 材料 | 位置 | 状态 |
 |---|---|---|
-| 签名安装包 | `ipwatch_v0.8.9-signed.fpk`（Ctp 根目录） | 已就绪，版本 0.8.9，SHA-256 `7e48439c16dd912dea63c60409f2194e904761b9deec9ba242f0bae7d09778cc` |
+| 签名安装包 | `ipwatch_v0.8.9-signed.fpk`（Ctp 根目录） | 已就绪，版本 0.8.9，SHA-256 `4bf382af8d56f8ad8f1c8342cc037486316ac0c300ecabffef270ce812448324` |
 | 桌面截图 · 监控总览 | `store-shots/desktop-overview.png` (1920×1080) | 已就绪 |
 | 桌面截图 · 设备管理 | `store-shots/desktop-hosts.png` (1920×1080) | 已就绪 |
 | 桌面截图 · 报警记录 | `store-shots/desktop-records.png` (1920×1080) | 已就绪 |
