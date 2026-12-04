@@ -68,9 +68,14 @@ jobs:
           FPK="dist/ipwatch_v${VERSION}.fpk"
           test -f "$FPK" || { echo "FPK not found: $FPK"; exit 1; }
           TAG="v${VERSION}"
+          ASSET="ipwatch_v${VERSION}.fpk"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG already exists; keep existing assets untouched."
+            # Release 已存在：替换同名资产，使重新打包（例如下次改用签名包）能生效。
+            # 只删除同名 FPK 资产，不影响 Release 本体与其他附件。
+            echo "Release $TAG exists; replacing asset $ASSET if present."
+            gh release delete-asset "$TAG" "$ASSET" --yes >/dev/null 2>&1 || true
+            gh release upload "$TAG" "$FPK#$ASSET" --clobber
           else
-            gh release create "$TAG" "$FPK" --title "IPwatch $TAG" --notes "$NOTES" --target "$GITHUB_SHA"
+            gh release create "$TAG" "$FPK#$ASSET" --title "IPwatch $TAG" --notes "$NOTES" --target "$GITHUB_SHA"
             echo "Published $TAG with $FPK"
           fi
