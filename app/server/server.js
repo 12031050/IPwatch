@@ -493,18 +493,58 @@ const server = http.createServer(async (req, res) => {
         const limit = Math.min(parseInt(url.searchParams.get('limit') || '100', 10) || 100, 500);
         const type = url.searchParams.get('type');
         const db = getDb();
-        let rows;
+        let rows, total;
         if (type === 'down' || type === 'up') {
           rows = db.prepare('SELECT * FROM records WHERE event = ? ORDER BY created_at DESC LIMIT ?').all(type, limit);
+          total = db.prepare('SELECT COUNT(*) c FROM records WHERE event = ?').get(type).c;
         } else {
           rows = db.prepare('SELECT * FROM records ORDER BY created_at DESC LIMIT ?').all(limit);
+          total = db.prepare('SELECT COUNT(*) c FROM records').get().c;
         }
+        // 带 _meta=1 时返回对象形式（rows + total），供前端分页显示真实总数
+        if (url.searchParams.get('_meta') === '1') return sendJson(res, 200, { rows, total });
         return sendJson(res, 200, rows);
       }
 
       if (route === '/records' && method === 'DELETE') {
-        getDb().prepare('DELETE FROM records').run();
-        return sendJson(res, 200, { ok: true });
+        const db = getDb();
+        const n = db.prepare('SELECT COUNT(*) c FROM records').get().c;
+        db.prepare('DELETE FROM records').run();
+        return sendJson(res, 200, { ok: true, deleted: n });
+      }
+
+      // 只清除掉线事件（掉线主机 / 实时事件流作用域）：
+      // 保留恢复(up)记录，不影响设备配置与其它表的数据。
+      if (route === '/records/down' && method === 'DELETE') {
+        const db = getDb();
+        const n = db.prepare("SELECT COUNT(*) c FROM records WHERE event = 'down'").get().c;
+        db.prepare("DELETE FROM records WHERE event = 'down'").run();
+        return sendJson(res, 200, { ok: true, deleted: n });
+      }
+
+      // 实时事件流：只返回近 24 小时内的掉线事件。
+      // 过滤放在 SQL 层，服务端本就无需把更早的历史读进内存再丢弃，
+      // 事件量大时能显著降低查询与传输开销。
+      if (route === '/feed' && method === 'GET') {
+        const url = new URL(req.url, 'http://x');
+        const hours = Math.min(Math.max(parseInt(url.searchParams.get('hours') || '24', 10) || 24, 1), 24 * 30);
+        const limit = Math.min(parseInt(url.searchParams.get('limit') || '200', 10) || 200, 500);
+        const db = getDb();
+        const since = Date.now() - hours * 3600 * 1000;
+        const rows = db.prepare(
+          "SELECT * FROM records WHERE event = 'down' AND created_at >= ? ORDER BY created_at DESC LIMIT ?"
+        ).all(since, limit);
+        const inWindow = db.prepare(
+          "SELECT COUNT(*) c FROM records WHERE event = 'down' AND created_at >= ?"
+        ).get(since).c;
+        const total = db.prepare("SELECT COUNT(*) c FROM records WHERE event = 'down'").get().c;
+        return sendJson(res, 200, {
+          rows,
+          inWindow,          // 时间窗口内的掉线事件数
+          total,             // 全部掉线事件数（含更早的）
+          hidden: Math.max(0, total - inWindow),  // 因超出时间窗口被隐藏的条数
+          hours
+        });
       }
 
       // 手动补发指定记录的通知（历史记录 / 验证通知关联）

@@ -6,49 +6,101 @@ const TOKEN_KEY = 'ipwatch_token';
 
 const $ = s => document.querySelector(s);
 const state = {
-  view: 'overview', hosts: [], summary: null, records: [], feed: [], editingId: null, timer: null, needSetup: false,
+  view: 'overview', hosts: [], summary: null, records: [], recordsTotal: 0, feed: { rows: [], inWindow: 0, hidden: 0 }, editingId: null, timer: null, needSetup: false,
   page: { hosts: 1, down: 1, records: 1 },
   filter: { q: '', grp: '' }
 };
 
-// 全部栏目均不分页：全量渲染 + 鼠标滚动；实时事件流也不分页
-const PAGE_SIZE = { hosts: 0, down: 0, records: 0 };
-function paginate(key, rows) {
-  const size = PAGE_SIZE[key];
-  if (!size) return { rows, html: '' };
+// 自适应分页：每页条数按容器可用高度 ÷ 行高动态计算，窗口大小变化时自动重算。
+// 满页即进入下一页，无需用户手动翻到底；条数不足一屏时不会拉伸行高。
+const ROW_H = 42;                       // 紧凑行高基准值（满页时允许略微增高以铺满）
+// 各表格滚动容器选择器：用于测量可用高度
+const PAGE_BOX = {
+  hosts: '#hostScroll',
+  down: '#downScroll',
+  records: '#recScroll'
+};
+
+// 计算某表格当前视口下每页能放多少条（至少 3 条，避免窗口极矮时一页只有 1 条）
+function pageSizeOf(key) {
+  const sel = PAGE_BOX[key];
+  const scroll = sel ? $(sel) : null;
+  if (!scroll || !scroll.offsetParent) return 10;   // 隐藏视图用兜底值
+  const thead = scroll.querySelector('thead');
+  const avail = scroll.clientHeight - (thead ? thead.offsetHeight : 0) - 2;
+  return Math.max(3, Math.floor(avail / ROW_H));
+}
+
+// 生成分页控件：首页 / 上一页 / 页码组 / 下一页 / 末页
+// 只有一页时不显示翻页按钮（全是禁用态，白占空间），仅保留条数说明
+function pagerHtml(key, total, size, label) {
+  const pages = Math.max(1, Math.ceil(total / size));
+  if (state.page[key] > pages) state.page[key] = pages;
+  const cur = state.page[key];
+  let html = `<div class="pager"><div class="pg-left">`;
+  html += `<span class="pinfo">共 ${total} ${label} · 每页 ${size} 条</span>`;
+  if (pages > 1) html += `<span class="adaptive-note">按窗口高度自适应</span>`;
+  html += `</div>`;
+  if (pages <= 1) { html += `<div class="pg"></div></div>`; return html; }
+  html += `<div class="pg">`;
+  html += `<button type="button" data-pager="${key}" data-page="1" ${cur === 1 ? 'disabled' : ''}>首页</button>`;
+  html += `<button type="button" data-pager="${key}" data-page="${cur - 1}" ${cur === 1 ? 'disabled' : ''}>上一页</button>`;
+  // 页码组：始终显示首页、末页与当前页 ±1，其余折叠为省略号
+  const nums = [];
+  for (let i = 1; i <= pages; i++) {
+    if (i === 1 || i === pages || Math.abs(i - cur) <= 1) nums.push(i);
+    else if (nums[nums.length - 1] !== '...') nums.push('...');
+  }
+  for (const n of nums) {
+    html += n === '...'
+      ? `<span class="gap">…</span>`
+      : `<button type="button" data-pager="${key}" data-page="${n}" class="${n === cur ? 'cur' : ''}">${n}</button>`;
+  }
+  html += `<button type="button" data-pager="${key}" data-page="${cur + 1}" ${cur === pages ? 'disabled' : ''}>下一页</button>`;
+  html += `<button type="button" data-pager="${key}" data-page="${pages}" ${cur === pages ? 'disabled' : ''}>末页</button>`;
+  html += `</div></div>`;
+  return html;
+}
+
+// 按当前页容量切分数据；返回本页数据与分页 HTML
+function paginate(key, rows, label) {
+  const size = pageSizeOf(key);
   const pages = Math.max(1, Math.ceil(rows.length / size));
   if (state.page[key] > pages) state.page[key] = pages;
   const pg = state.page[key];
-  const slice = rows.slice((pg - 1) * size, pg * size);
-  let html = `<div class="pager"><span>共 ${rows.length} 条 · ${pg}/${pages} 页</span>`;
-  html += `<button type="button" data-pager="${key}" data-page="1" ${pg === 1 ? 'disabled' : ''}>首页</button>`;
-  html += `<button type="button" data-pager="${key}" data-page="${pg - 1}" ${pg === 1 ? 'disabled' : ''}>上一页</button>`;
-  html += `<button type="button" data-pager="${key}" data-page="${pg + 1}" ${pg === pages ? 'disabled' : ''}>下一页</button>`;
-  html += `<button type="button" data-pager="${key}" data-page="${pages}" ${pg === pages ? 'disabled' : ''}>末页</button></div>`;
-  return { rows: slice, html };
+  return {
+    rows: rows.slice((pg - 1) * size, pg * size),
+    html: pagerHtml(key, rows.length, size, label)
+  };
 }
 
-// 行高按「每页满页条数」计算并固定：满页时刚好铺满框，记录少时保持正常紧凑行高、下方自然留白。
-// 不会因当前只有几条就把行高拉到离谱的高度。框本身仍用 flex 贴到容器底部。
+// 行高与「自适应每页条数」联动：
+//   满页时  行高 = 可用高 ÷ 本页条数  → 刚好铺满框，无残留空白、无滚动条
+//   不足一页时 行高保持 42px 紧凑    → 条数少时下方自然留白，不会被拉伸
 function fitRows() {
   requestAnimationFrame(() => {
     const specs = [
-      { sel: '#view-hosts .tbl-wrap.full', fixed: 42 },
-      { sel: '#view-overview .ov-grid .tbl-wrap', fixed: 42 },
-      { sel: '#view-records .tbl-wrap.full', fixed: 42 }
+      { sel: '#view-hosts .tbl-wrap.full', key: 'hosts' },
+      { sel: '#view-overview .ov-grid .tbl-wrap', key: 'down' },
+      { sel: '#view-records .tbl-wrap.full', key: 'records' }
     ];
     for (const s of specs) {
       const wrap = $(s.sel);
       if (!wrap || !wrap.offsetParent) continue; // 隐藏视图跳过
       const scroll = wrap.querySelector('.tbl-scroll');
       const thead = wrap.querySelector('thead');
+      const tbody = wrap.querySelector('tbody');
       if (!scroll) continue;
-      // 设备管理全量滚动：固定紧凑行高，不随条数拉伸
-      if (s.fixed) { wrap.style.setProperty('--row-h', s.fixed + 'px'); continue; }
-      const avail = scroll.clientHeight - (thead ? thead.offsetHeight : 0);
+      const avail = scroll.clientHeight - (thead ? thead.offsetHeight : 0) - 2;
       if (avail <= 0) continue;
-      // 按满页条数算固定行高，并设上限避免大屏下过高
-      const rowH = Math.max(34, Math.min(52, Math.floor(avail / s.size)));
+
+      const size = pageSizeOf(s.key);
+      const rows = tbody ? tbody.querySelectorAll('tr').length : 0;
+      let rowH = ROW_H;
+      if (rows >= size && size > 0) {
+        // 满页：按本页条数均分可用高度，行高不低于紧凑值
+        rowH = Math.max(ROW_H, Math.floor(avail / size));
+      }
       wrap.style.setProperty('--row-h', rowH + 'px');
     }
     // 实时事件流：条目保持正常高度，不按实际条数拉伸；多则内部滚动，少则下方留白
@@ -60,7 +112,7 @@ function fitRows() {
     }
   });
 }
-window.addEventListener('resize', fitRows);
+window.addEventListener('resize', () => { fitRows(); rerenderVisible(); });
 
 function token() { return localStorage.getItem(TOKEN_KEY) || ''; }
 function setToken(t) { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); }
@@ -114,10 +166,18 @@ async function api(path, opts) {
 
 function hideModal(id) { $('#' + id).style.display = 'none'; }
 // 应用内确认框（不依赖浏览器原生 confirm，避免部分 WebView 被屏蔽）
-function askConfirm(title, text) {
+// opts.html = true 时用警示框样式渲染（破坏性操作用）
+function askConfirm(title, text, opts) {
   return new Promise(resolve => {
     $('#confirmTitle').textContent = title;
-    $('#confirmText').textContent = text;
+    const box = $('#confirmText');
+    if (opts && opts.html) {
+      box.className = 'warn-box';
+      box.innerHTML = `<span class="wb-icon">⚠</span><div class="wb-txt">${text}</div>`;
+    } else {
+      box.className = 'hint';
+      box.textContent = text;
+    }
     $('#confirmModal').style.display = 'flex';
     const done = v => {
       $('#confirmModal').style.display = 'none';
@@ -239,15 +299,22 @@ async function refreshAll() {
     renderSummary();
     renderHosts();
     renderDownList();
-    const recs = await api('/records?limit=200');
-    // 实时事件流只显示掉线事件（恢复记录仍可在「报警记录」页查看）
-    state.feed = (recs || []).filter(r => r.event === 'down');
+    // 实时事件流：服务端已按近 24 小时窗口过滤，只取窗口内的掉线事件
+    const feed = await api('/feed?hours=24&limit=200');
+    state.feed = feed || { rows: [], inWindow: 0, hidden: 0 };
     renderFeed();
     const badge = $('#navAlertBadge');
     const openDowns = hosts.filter(h => h.status === 'down').length;
     badge.textContent = openDowns;
     badge.style.display = openDowns > 0 ? '' : 'none';
   } catch (e) { console.error(e); }
+}
+
+// 窗口尺寸变化时按新的可视高度重算每页条数并重排当前页
+function rerenderVisible() {
+  if (state.view === 'overview') { renderDownList(); renderFeed(); }
+  else if (state.view === 'hosts') renderHosts();
+  else if (state.view === 'records') renderRecords();
 }
 
 function renderSummary() {
@@ -292,7 +359,8 @@ function renderHosts() {
   const tbody = $('#hostTbody');
   const now = Date.now();
   const rows = filteredHosts();
-  tbody.innerHTML = rows.map(h => {
+  const pg = paginate('hosts', rows, '台');
+  tbody.innerHTML = pg.rows.map(h => {
     const latency = h.status === 'up' && h.last_latency != null
       ? `<span class="latency-link" data-chart="${h.id}" title="查看延迟/丢包曲线">${h.last_latency < 1 ? '<1' : Math.round(h.last_latency)} ms</span>` : '—';
     const maintTag = h.maint_enabled ? ' <span class="tag" style="color:var(--amber)" title="维护窗口内静默告警">维护</span>' : '';
@@ -323,8 +391,9 @@ function renderHosts() {
   const isFiltered = rows.length !== state.hosts.length;
   $('#hostEmpty').style.display = rows.length ? 'none' : 'block';
   $('#hostEmpty').textContent = isFiltered ? '没有符合筛选条件的设备，试试清空筛选' : '还没有监控目标，点右上角「＋ 添加 IP」开始';
-  $('#hostPager').innerHTML = `<div class="pager"><span>共 ${rows.length} 台${isFiltered ? ` / ${state.hosts.length} 台` : ''} · 鼠标滚动查看全部</span></div>`;
+  $('#hostPager').innerHTML = pg.html;
   $('#hostFilterInfo').textContent = isFiltered ? `筛选出 ${rows.length} / ${state.hosts.length} 台` : '';
+  $('#hostToolInfo').textContent = `共 ${rows.length} 台${isFiltered ? ` / ${state.hosts.length} 台` : ''} · 每页按窗口高度自适应`;
   fitRows();
 }
 
@@ -341,14 +410,16 @@ function syncGroupFilter() {
 
 function renderDownList() {
   const downs = state.hosts.filter(h => h.status === 'down');
-  $('#downTbody').innerHTML = downs.map(h => `<tr>
+  const pg = paginate('down', downs, '台掉线');
+  $('#downTbody').innerHTML = pg.rows.map(h => `<tr>
     <td><span class="st down"><i></i>掉线</span></td>
     <td>${esc(h.name)}</td>
     <td style="font-family:Consolas,monospace">${esc(h.host)}${h.port ? ':' + h.port : ''}</td>
     <td class="dur">${fmtTs(h.last_change)}</td>
   </tr>`).join('');
   $('#downEmpty').style.display = downs.length ? 'none' : 'block';
-  $('#downPager').innerHTML = `<div class="pager"><span>共 ${downs.length} 台掉线${downs.length ? ' · 鼠标滚动查看全部' : ''}</span></div>`;
+  $('#downPager').innerHTML = pg.html;
+  $('#downToolInfo').textContent = `共 ${downs.length} 台掉线`;
   fitRows();
 }
 
@@ -376,17 +447,25 @@ function notifyAction(status, detail, label) {
 }
 function renderFeed() {
   const el = $('#feedList');
-  const pg = paginate('feed', state.feed);
-  el.innerHTML = pg.rows.length ? pg.rows.map(r => {
+  // 事件流由服务端按 24 小时窗口过滤后返回，这里只负责渲染
+  const rows = state.feed.rows || [];
+  el.innerHTML = rows.length ? rows.map(r => {
     const durSec = Math.max(0, Math.floor((Date.now() - (r.start_at || r.created_at)) / 1000));
     const mail = notifyAction(r.mail_status, r.mail_detail, '邮件');
     const wx = notifyAction(r.wx_status, r.wx_detail, '微信');
     return `<div class="evt red">
-      <div class="evt-line"><span class="t">${fmtShort(r.created_at)}</span><b>${esc(r.host_name)}</b> 判定掉线 <span class="evt-dur">已持续 ${fmtDur(durSec)}</span></div>
+      <div class="evt-line"><span class="t">${fmtShort(r.created_at)}</span><b>${esc(r.host_name)}</b><span class="evt-act">判定掉线</span> <span class="evt-dur">已持续 ${fmtDur(durSec)}</span></div>
       <div class="evt-acts">${mail} ${wx}</div>
     </div>`;
   }).join('') : '<div class="evt"><span class="d">暂无掉线事件，探测引擎按设定间隔巡检</span></div>';
-  $('#feedPager').innerHTML = pg.html;
+  // 页脚说明：显示窗口内条数，隐藏了多少条更早的
+  const info = state.feed;
+  const inWin = info.inWindow != null ? info.inWindow : rows.length;
+  const hidden = info.hidden || 0;
+  $('#feedNote').textContent = `仅显示近 24 小时的 ${inWin} 条事件`;
+  $('#feedFootHint').textContent = hidden > 0
+    ? `更早的 ${hidden} 条已隐藏，避免拖慢加载`
+    : '更早事件已隐藏，避免拖慢加载';
 }
 
 // 事件委托绑定在不会被 innerHTML 重建的父容器上；用 closest 精确匹配按钮
@@ -463,7 +542,10 @@ $('#mSave').addEventListener('click', async () => {
 async function loadRecords() {
   const type = $('#recFilter').value;
   try {
-    state.records = await api(`/records?limit=300${type ? '&type=' + type : ''}`);
+    // _meta=1 返回 {rows, total}：total 是真实总条数，用于分页条显示正确的页数
+    const d = await api(`/records?limit=500&_meta=1${type ? '&type=' + type : ''}`);
+    state.records = d && d.rows ? d.rows : (Array.isArray(d) ? d : []);
+    state.recordsTotal = d && d.total != null ? d.total : state.records.length;
     renderRecords();
   } catch (e) { console.error(e); }
 }
@@ -475,7 +557,11 @@ function notifyCell(status, detail) {
 }
 function renderRecords() {
   const tbody = $('#recTbody');
-  tbody.innerHTML = state.records.map(r => {
+  // 用服务端返回的真实总数分页；若记录数超过单次拉取上限，提示还有更多
+  const total = state.recordsTotal != null ? state.recordsTotal : state.records.length;
+  const capped = total > state.records.length;
+  const pg = paginate('records', state.records, '条');
+  tbody.innerHTML = pg.rows.map(r => {
     const ev = r.event === 'down'
       ? '<span class="lvl down"><i></i>掉线</span>'
       : '<span class="lvl rec"><i></i>恢复</span>';
@@ -502,7 +588,9 @@ function renderRecords() {
     </tr>`;
   }).join('');
   $('#recEmpty').style.display = state.records.length ? 'none' : 'block';
-  $('#recPager').innerHTML = `<div class="pager"><span>共 ${state.records.length} 条${state.records.length ? ' · 鼠标滚动查看全部' : ''}</span></div>`;
+  $('#recPager').innerHTML = pg.html;
+  $('#recToolInfo').textContent = `共 ${total} 条报警记录 · 每页按窗口高度自适应`
+    + (capped ? `（仅载入最近 ${state.records.length} 条）` : '');
   fitRows();
 }
 // 设备管理筛选：名称/IP 即时搜索 + 分组选择
@@ -529,11 +617,47 @@ $('#btnExportCsv').addEventListener('click', () => {
   a.download = 'ipwatch-records.csv';
   a.click();
 });
-$('#btnClearRecords').addEventListener('click', async () => {
-  if (!await askConfirm('清空记录', '确定清空全部报警记录？此操作不可恢复。')) return;
-  await api('/records', { method: 'DELETE' });
-  toast('已清空');
-  loadRecords();
+// ---------- 清除按钮：按所在表格的作用域分派 ----------
+//   scope='down'  掉线主机：只清除掉线事件记录（保留恢复记录），设备配置不受影响
+//   scope='all'   报警记录：清除全部报警记录（含掉线与恢复），设备配置不受影响
+// 设备管理页不提供清除按钮 —— 那里管理的是设备配置，整批删除风险过高，
+// 单个设备请用每行右侧的「删除」按钮。
+async function clearByScope(scope) {
+  if (scope === 'down') {
+    const total = (state.feed && state.feed.total) || 0;
+    const msg = `将永久删除全部 <b>${total} 条掉线记录</b>，<b>不可恢复</b>。<br>
+                 恢复记录与设备配置不受影响。`;
+    if (!await askConfirm('清除掉线记录', msg, { html: true })) return;
+    try {
+      const r = await api('/records/down', { method: 'DELETE' });
+      toast(`已清除 ${r.deleted || 0} 条掉线记录`);
+      state.page.down = 1;
+      await refreshAll();
+    } catch (e) {
+      toast('清除失败：' + e.message);
+    }
+    return;
+  }
+  if (scope === 'all') {
+    const total = (state.recordsTotal != null ? state.recordsTotal : state.records.length)
+      || (state.feed && state.feed.total) || 0;
+    const msg = `将永久删除全部 <b>${total} 条报警记录</b>，<b>不可恢复</b>。<br>
+                 设备配置、账户与密码不受影响。`;
+    if (!await askConfirm('清除全部记录', msg, { html: true })) return;
+    try {
+      const r = await api('/records', { method: 'DELETE' });
+      toast(`已清除 ${r.deleted || 0} 条记录`);
+      state.page.records = 1;
+      state.page.down = 1;
+      await loadRecords();
+      await refreshAll();
+    } catch (e) {
+      toast('清除失败：' + e.message);
+    }
+  }
+}
+document.querySelectorAll('[data-clear]').forEach(btn => {
+  btn.addEventListener('click', () => clearByScope(btn.dataset.clear));
 });
 
 // ---------- 用户管理 ----------

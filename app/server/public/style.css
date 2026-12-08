@@ -17,7 +17,7 @@ body{background:var(--bg);color:var(--txt);display:flex;overflow:hidden;}
 .ver{color:#5b6678;font-size:11.5px;}
 
 /* 主区 */
-.main{flex:1;padding:24px 28px;overflow-y:auto;min-width:0;}
+.main{flex:1;padding:24px 28px;overflow-y:auto;min-width:0;min-height:0;}
 .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;flex-wrap:wrap;gap:10px;}
 .top h1{font-size:20px;}
 .top .act{display:flex;gap:10px;align-items:center;}
@@ -37,12 +37,15 @@ body{background:var(--bg);color:var(--txt);display:flex;overflow:hidden;}
 .card.up .v{color:var(--green)}.card.down .v{color:var(--red)}.card.alert .v{color:var(--amber)}
 
 /* 三个主视图撑满 main 内容区（main 上下 padding 各 24px，故 100vh-48px），
-   框用 flex:1 吃掉剩余高度，真正平铺到底，不再用硬编码估值 */
-#view-overview,#view-hosts,#view-records{display:flex;flex-direction:column;min-height:calc(100vh - 48px);}
+   框用 flex:1 吃掉剩余高度，真正平铺到底，不再用硬编码估值。
+   max-height 兜住「内容比视口高」的情况：内部滚动，不把整个视图撑出视口。 */
+#view-overview,#view-hosts,#view-records{display:flex;flex-direction:column;min-height:calc(100vh - 48px);max-height:calc(100vh - 48px);}
 #view-overview > .top,#view-hosts > .top,#view-records > .top,#view-overview > .stats{flex-shrink:0;}
 /* 总览布局：两个栏目等高并撑满可视区域，内容超出在栏目内部滚动 */
 /* 右侧事件流宽度 = 统计卡宽度（4 列等宽、gap 14px），与「今日报警」卡片左右边缘对齐 */
 .ov-grid{display:grid;grid-template-columns:1fr calc((100% - 42px)/4);gap:20px;align-items:stretch;flex:1;min-height:380px;}
+/* min-height:0 阻断子项内容把 grid 行撑高，否则事件流条目多时整块会顶出视口、页脚被挤出可视区 */
+.ov-grid > *{min-height:0;}
 .ov-grid .tbl-wrap,.ov-grid .feed{display:flex;flex-direction:column;min-height:0;overflow:hidden;}
 .tbl-scroll{flex:1;min-height:0;overflow-y:auto;}
 .feed-scroll{flex:1;min-height:0;overflow-y:auto;}
@@ -60,10 +63,36 @@ body{background:var(--bg);color:var(--txt);display:flex;overflow:hidden;}
 
 /* 分页控件 */
 .pager{display:flex;align-items:center;gap:8px;justify-content:flex-end;padding:10px 14px;border-top:1px solid var(--line);flex-shrink:0;font-size:12px;color:var(--sub);}
-.pager span{margin-right:auto;}
 .pager button{background:var(--panel2);color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:4px 11px;font-size:12px;cursor:pointer;}
 .pager button:hover:not(:disabled){border-color:var(--blue);color:var(--blue);}
 .pager button:disabled{opacity:.35;cursor:default;}
+/* 自适应分页：左侧条数说明 + 右侧页码组，整体左右分布不重叠 */
+.pager{gap:10px;justify-content:space-between;flex-wrap:nowrap;overflow:hidden;}
+.pager .pg-left{display:flex;align-items:center;gap:8px;flex-shrink:0;min-width:0;}
+.pager .pg{display:flex;gap:4px;align-items:center;flex-shrink:0;flex-wrap:nowrap;}
+.pager .pg button{padding:4px 8px;min-width:28px;font-variant-numeric:tabular-nums;flex-shrink:0;}
+.pager .pg button.cur{background:var(--blue);border-color:var(--blue);color:#fff;}
+.pager .pg button.cur:hover{color:#fff;}
+.pager .pg .gap{color:#5b6678;padding:0 2px;font-size:12px;}
+.pager .adaptive-note{font-size:11px;color:#5b6678;padding:2px 8px;border:1px dashed var(--line);border-radius:5px;white-space:nowrap;flex-shrink:0;}
+.pager .pinfo{white-space:nowrap;}
+
+/* 表格工具条：位于筛选条下方，与筛选条同层级 */
+.tool-bar{display:flex;align-items:center;gap:10px;padding:9px 18px;border-bottom:1px solid var(--line);flex-shrink:0;background:rgba(255,255,255,.012);}
+.tool-bar .tb-info{font-size:12px;color:var(--sub);}
+.tool-bar .tb-spacer{margin-left:auto;}
+/* 「清除」按钮：红色描边幽灵按钮，可点但不抢主操作视觉焦点 */
+.btn.clear-all{background:transparent;color:var(--red);border:1px solid rgba(255,77,90,.45);padding:5px 13px;font-size:12.5px;border-radius:7px;font-family:inherit;cursor:pointer;transition:.15s;}
+.btn.clear-all:hover{background:rgba(255,77,90,.12);border-color:var(--red);}
+.btn.clear-all:active{transform:translateY(1px);}
+/* 事件流标题行内的紧凑变体（.mini 的 padding 会被上面的规则覆盖，故在此单独收窄） */
+.btn.clear-all.mini{padding:3px 10px;font-size:11.5px;border-radius:6px;}
+
+/* 危险操作确认框 */
+.warn-box{display:flex;gap:10px;padding:12px 14px;border-radius:9px;background:rgba(255,77,90,.09);border:1px solid rgba(255,77,90,.32);margin-bottom:16px;}
+.warn-box .wb-icon{color:var(--red);font-size:16px;line-height:1.3;}
+.warn-box .wb-txt{font-size:13px;color:var(--txt);line-height:1.65;}
+.warn-box .wb-txt b{color:var(--red);}
 .tbl-wrap{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;}
 .tbl-wrap.full{margin-bottom:30px;}
 .tbl-head{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;font-size:15px;font-weight:600;}
@@ -99,9 +128,21 @@ tbody tr:hover{background:#131a27;}
 /* 事件流 */
 .feed{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;}
 .feed h3{font-size:14px;margin-bottom:12px;}
+/* 标题行：标题 + 时间窗口标签 + 清除入口 */
+.feed-head{display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-shrink:0;}
+.feed-head h3{margin-bottom:0;}
+/* 事件流内的清除按钮靠右 */
+.feed-head .clear-all{margin-left:auto;}
+/* 24 小时时间窗口标签 */
+.tag.window{background:rgba(77,159,255,.12);color:var(--blue);border-color:rgba(77,159,255,.35);}
+/* 页脚：说明当前窗口与被隐藏的更早事件。右侧栏较窄，两段文字竖排堆叠 */
+.feed-foot{display:flex;flex-direction:column;gap:3px;padding-top:10px;margin-top:2px;border-top:1px solid var(--line);font-size:11.5px;color:var(--sub);flex-shrink:0;line-height:1.5;}
+.feed-foot .ff-right{color:#5b6678;}
 .evt{padding:9px 0;border-bottom:1px dashed #1c2432;font-size:12.5px;line-height:1.55;}
 .evt:last-child{border:none;}
 .evt-line{display:flex;align-items:center;gap:7px;flex-wrap:wrap;}
+.evt-line b{flex-shrink:0;}
+.evt-act{white-space:nowrap;}
 .evt .t{color:var(--sub);white-space:nowrap;font-variant-numeric:tabular-nums;}
 .evt .d{color:var(--sub);}
 .evt.red .evt-line b{color:var(--red)}.evt.green .evt-line b{color:var(--green)}
