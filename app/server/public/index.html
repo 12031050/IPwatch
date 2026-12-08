@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>IPwatch</title>
-<link rel="stylesheet" href="style.css?v=091">
+<link rel="stylesheet" href="style.css?v=092">
 </head>
 <body>
 <aside class="side">
@@ -17,7 +17,7 @@
     <a data-view="settings" href="#">⚙ 系统设置</a>
   </nav>
   <div class="side-foot">
-    <div class="ver">v0.9.0 · 梦非常浪漫</div>
+    <div class="ver">v0.9.1 · 梦非常浪漫</div>
   </div>
 </aside>
 
@@ -42,8 +42,6 @@
         <div class="tbl-head">掉线主机 <span class="tag" id="autoRefreshTag">每 10 秒自动刷新</span></div>
         <div class="tool-bar">
           <span class="tb-info" id="downToolInfo">共 0 台掉线</span>
-          <span class="tb-spacer"></span>
-          <button type="button" class="btn clear-all" data-clear="down">✕ 清除掉线记录</button>
         </div>
         <div class="tbl-scroll" id="downScroll">
           <table>
@@ -58,7 +56,7 @@
         <div class="feed-head">
           <h3>实时事件流</h3>
           <span class="tag window">近 24 小时</span>
-          <button type="button" class="btn clear-all mini" data-clear="down" title="清除全部掉线事件记录">✕ 清除</button>
+          <button type="button" class="btn clear-all mini" data-clear="down" title="清除全部掉线事件记录，恢复记录不受影响">✕ 清除</button>
         </div>
         <div class="feed-scroll" id="feedList"></div>
         <div class="feed-foot">
@@ -248,7 +246,7 @@
       </div>
       <div class="panel">
         <h3>ℹ 关于</h3>
-        <div class="hint">IPwatch v0.9.0<br>轻量主机在线监测 · ICMP+TCP+ARP 探测 · 邮件/微信报警<br>开发者：梦非常浪漫<br>数据存储：应用数据目录 SQLite，按保留天数自动清理</div>
+        <div class="hint">IPwatch v0.9.1<br>轻量主机在线监测 · ICMP+TCP+ARP 探测 · 邮件/微信报警<br>开发者：梦非常浪漫<br>数据存储：应用数据目录 SQLite，按保留天数自动清理</div>
         <div class="hint" id="runtimeInfo"></div>
       </div>
     </div>
@@ -379,6 +377,6 @@
 </div>
 
 <div id="toast" class="toast" style="display:none"></div>
-<script src="app.js?v=091"></script>
+<script src="app.js?v=092"></script>
 </body>
 </html>

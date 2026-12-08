@@ -197,7 +197,9 @@ async function onMonitorEvent(host, event, extra) {
 }
 
 const monitor = new Monitor(onMonitorEvent);
-monitor.start();
+// IPWATCH_NO_MONITOR=1 时不启动探测引擎，仅供本地截图/调试使用；
+// 正式运行不设置该变量，行为不变。
+if (process.env.IPWATCH_NO_MONITOR !== '1') monitor.start();
 
 // ---------- 持续掉线重复提醒定时器（每 1 分钟检查一次） ----------
 // 对仍掉线、已启用重复提醒（repeat_notify_hours>0）的设备：距上次通知超过 N 小时则重发
@@ -431,7 +433,10 @@ const server = http.createServer(async (req, res) => {
         const appVersion = readManifestVersion();
         return sendJson(res, 200, {
           app: 'IPwatch', version: appVersion, node: process.version,
-          uptime: Math.round(process.uptime()), dataDir: DATA_DIR, user: userid
+          uptime: Math.round(process.uptime()),
+          // 只返回数据目录的末级名称，不暴露完整服务器路径
+          dataDir: path.basename(DATA_DIR) || DATA_DIR,
+          user: userid
         });
       }
 

@@ -129,8 +129,9 @@ tbody tr:hover{background:#131a27;}
 .feed{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;}
 .feed h3{font-size:14px;margin-bottom:12px;}
 /* 标题行：标题 + 时间窗口标签 + 清除入口 */
-.feed-head{display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-shrink:0;}
-.feed-head h3{margin-bottom:0;}
+.feed-head{display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-shrink:0;flex-wrap:wrap;}
+/* 标题不被压缩，窄屏时整体换行而不是把文字挤成竖排 */
+.feed-head h3{margin-bottom:0;white-space:nowrap;flex-shrink:0;}
 /* 事件流内的清除按钮靠右 */
 .feed-head .clear-all{margin-left:auto;}
 /* 24 小时时间窗口标签 */
@@ -242,4 +243,7 @@ tr.hl{background:rgba(255,77,90,.05);}
   .ov-grid{grid-template-columns:1fr calc((100% - 14px)/2);}
   .side{width:64px;padding:16px 8px;}
   .logo b,.nav a,.side-foot{display:none;}
+  /* 窄屏下表格列会被压窄，改为横向滚动，避免右侧列被裁掉 */
+  .ov-grid .tbl-scroll{overflow-x:auto;}
+  .ov-grid .tbl-scroll table{min-width:340px;}
 }

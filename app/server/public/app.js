@@ -618,16 +618,16 @@ $('#btnExportCsv').addEventListener('click', () => {
   a.click();
 });
 // ---------- 清除按钮：按所在表格的作用域分派 ----------
-//   scope='down'  掉线主机：只清除掉线事件记录（保留恢复记录），设备配置不受影响
+//   scope='down'  实时事件流：只清除掉线事件记录（保留恢复记录），设备配置不受影响
 //   scope='all'   报警记录：清除全部报警记录（含掉线与恢复），设备配置不受影响
-// 设备管理页不提供清除按钮 —— 那里管理的是设备配置，整批删除风险过高，
-// 单个设备请用每行右侧的「删除」按钮。
+// 掉线主机与设备管理页不提供清除按钮：前者与事件流同源、功能重复；
+// 后者管理的是设备配置，整批删除风险过高，单个设备请用每行右侧的「删除」。
 async function clearByScope(scope) {
   if (scope === 'down') {
     const total = (state.feed && state.feed.total) || 0;
-    const msg = `将永久删除全部 <b>${total} 条掉线记录</b>，<b>不可恢复</b>。<br>
+    const msg = `将永久删除全部 <b>${total} 条掉线事件记录</b>，<b>不可恢复</b>。<br>
                  恢复记录与设备配置不受影响。`;
-    if (!await askConfirm('清除掉线记录', msg, { html: true })) return;
+    if (!await askConfirm('清除掉线事件', msg, { html: true })) return;
     try {
       const r = await api('/records/down', { method: 'DELETE' });
       toast(`已清除 ${r.deleted || 0} 条掉线记录`);
@@ -1034,6 +1034,7 @@ function drawChart(points, hours) {
   const ok = await authCheck();
   if (!ok) return;
   refreshAll();
+
   state.timer = setInterval(() => {
     if (state.view === 'overview' || state.view === 'hosts') refreshAll();
     if (state.view === 'records') loadRecords(); // 进行中的报警持续时长实时更新
