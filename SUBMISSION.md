@@ -60,9 +60,6 @@ IPwatch（IP 哨兵）是一款在飞牛 fnOS 本地运行的主机在线监测�
 | 桌面截图 · 报警记录 | `store-shots/desktop-records.png` (1920×1080) | 已就绪 |
 | 桌面截图 · 通知渠道 | `store-shots/desktop-notify.png` (1920×1080) | 已就绪 |
 | 桌面截图 · 系统设置 | `store-shots/desktop-settings.png` (1920×1080) | 已就绪 |
-| 竖屏截图 · 监控总览 | `store-shots/mobile-overview.png` (834×1112) | 已就绪 |
-| 竖屏截图 · 设备管理 | `store-shots/mobile-hosts.png` (834×1112) | 已就绪 |
-| 竖屏截图 · 报警记录 | `store-shots/mobile-records.png` (834×1112) | 已就绪 |
 | 应用 Logo | `ICON.PNG`（64×64）、`ICON_256.PNG`（256×256） | 已就绪，符合官方尺寸规范 |
 | 隐私政策 / 用户协议 | `PRIVACY.md` | 已就绪，说明本地存储、账户凭据、通知外发与用户权利 |
 | 开发者展示名称 | 梦非常浪漫 | 与 manifest 的 maintainer / distributor 一致 |

@@ -432,9 +432,9 @@ async function probeAll() {
   toast('探测完成');
   refreshAll();
 }
-$('#btnProbeAll').addEventListener('click', probeAll);
+// 立即探测全部：只在设备管理页提供（btnProbeAll2）。
+// 总览页只用于查看状态，不放置会改变设备状态的操作按钮，避免误触。
 $('#btnProbeAll2').addEventListener('click', probeAll);
-$('#btnQuickAdd').addEventListener('click', () => openHostModal(null));
 $('#btnAddHost').addEventListener('click', () => openHostModal(null));
 
 // 事件流：仅掉线事件，每条展示通知动作（邮件/微信各自送达/失败/未启用原因）
