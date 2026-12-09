@@ -4,7 +4,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { initDb, getDb, getSetting, setSetting, cleanupRecords, listUsers, findUser, addUser, deleteUser, countUsers } = require('./lib/db');
+const { initDb, getDb, getSetting, setSetting, cleanupRecords, rebuildActiveDownRecords, ensureActiveDownRecords, listUsers, findUser, addUser, deleteUser, countUsers } = require('./lib/db');
 const { Monitor } = require('./lib/monitor');
 const { sendMail, sendWx } = require('./lib/notify');
 
@@ -442,6 +442,8 @@ const server = http.createServer(async (req, res) => {
 
       if (route === '/summary' && method === 'GET') {
         const db = getDb();
+        // 自愈：今日报警数从 records 统计，需保证仍掉线的设备有记录
+        ensureActiveDownRecords();
         const total = db.prepare('SELECT COUNT(*) c FROM hosts').get().c;
         const up = db.prepare("SELECT COUNT(*) c FROM hosts WHERE status = 'up'").get().c;
         const down = db.prepare("SELECT COUNT(*) c FROM hosts WHERE status = 'down'").get().c;
@@ -498,6 +500,9 @@ const server = http.createServer(async (req, res) => {
         const limit = Math.min(parseInt(url.searchParams.get('limit') || '100', 10) || 100, 500);
         const type = url.searchParams.get('type');
         const db = getDb();
+        // 自愈：仍处于掉线状态的设备若缺少活动记录则补写，
+        // 避免「掉线主机」有设备而「报警记录」空白
+        ensureActiveDownRecords();
         let rows, total;
         if (type === 'down' || type === 'up') {
           rows = db.prepare('SELECT * FROM records WHERE event = ? ORDER BY created_at DESC LIMIT ?').all(type, limit);
@@ -515,16 +520,21 @@ const server = http.createServer(async (req, res) => {
         const db = getDb();
         const n = db.prepare('SELECT COUNT(*) c FROM records').get().c;
         db.prepare('DELETE FROM records').run();
-        return sendJson(res, 200, { ok: true, deleted: n });
+        // 清空历史不等于抹掉「此刻仍在掉线」：为仍处于 down 的设备补写记录，
+        // 否则掉线主机列表与报警记录会自相矛盾（前者有设备、后者空白）。
+        const restored = rebuildActiveDownRecords();
+        return sendJson(res, 200, { ok: true, deleted: n, restored });
       }
 
-      // 只清除掉线事件（掉线主机 / 实时事件流作用域）：
+      // 只清除掉线事件（实时事件流作用域）：
       // 保留恢复(up)记录，不影响设备配置与其它表的数据。
       if (route === '/records/down' && method === 'DELETE') {
         const db = getDb();
         const n = db.prepare("SELECT COUNT(*) c FROM records WHERE event = 'down'").get().c;
         db.prepare("DELETE FROM records WHERE event = 'down'").run();
-        return sendJson(res, 200, { ok: true, deleted: n });
+        // 同上：仍处于掉线状态的设备要留在事件流里
+        const restored = rebuildActiveDownRecords();
+        return sendJson(res, 200, { ok: true, deleted: n, restored });
       }
 
       // 实时事件流：只返回近 24 小时内的掉线事件。
@@ -535,6 +545,8 @@ const server = http.createServer(async (req, res) => {
         const hours = Math.min(Math.max(parseInt(url.searchParams.get('hours') || '24', 10) || 24, 1), 24 * 30);
         const limit = Math.min(parseInt(url.searchParams.get('limit') || '200', 10) || 200, 500);
         const db = getDb();
+        // 自愈：事件流只显示掉线事件，同样需要保证仍掉线的设备有记录
+        ensureActiveDownRecords();
         const since = Date.now() - hours * 3600 * 1000;
         const rows = db.prepare(
           "SELECT * FROM records WHERE event = 'down' AND created_at >= ? ORDER BY created_at DESC LIMIT ?"

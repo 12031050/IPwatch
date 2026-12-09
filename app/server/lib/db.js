@@ -165,4 +165,45 @@ function cleanupRecords() {
   return r.changes;
 }
 
-module.exports = { initDb, getDb, getSetting, setSetting, cleanupRecords, listUsers, findUser, addUser, deleteUser, countUsers };
+// 为「当前仍处于掉线状态、但没有对应活动记录」的设备补写一条 down 记录。
+//
+// 背景：records 表只在设备状态发生跳变（up→down）时写入一条记录。
+// 若历史记录被清空（或从别的原因缺失），而设备至今仍未恢复，它在 hosts 里
+// 仍是 status='down'，状态机不会再跳变，也就永远不会补写 —— 结果是
+// 「掉线主机」里明明有设备，「报警记录」却空空如也，两者自相矛盾。
+//
+// 掉线是设备的实时状态而非流水，清除历史不应抹掉「此刻仍在掉线」这个事实。
+// 这里按 host.last_change（真实掉线时刻）补写，保证时间线与「持续」时长正确。
+// 只为仍处于 down 的设备补写；已恢复的历史记录不补。
+//
+// 调用时机：①清除记录后立即调用；②读取记录/事件流前调用（自愈，覆盖历史遗留
+// 与其它导致缺失的路径）。补写是幂等的 —— 已有活动记录则跳过，不会重复。
+function rebuildActiveDownRecords() {
+  const db = getDb();
+  const downs = db.prepare("SELECT id, name, host, port, last_change, severity FROM hosts WHERE status = 'down'").all();
+  if (!downs.length) return 0;
+  const ins = db.prepare(
+    'INSERT INTO records (host_id, host_name, host_addr, event, start_at, created_at, severity) VALUES (?, ?, ?, ?, ?, ?, ?)'
+  );
+  const openRec = db.prepare(
+    "SELECT id FROM records WHERE host_id = ? AND event = 'down' ORDER BY created_at DESC LIMIT 1"
+  );
+  let n = 0;
+  for (const h of downs) {
+    // 该设备已有未闭合的 down 记录则不重复补写（正常情况：记录还在）
+    if (openRec.get(h.id)) continue;
+    const ts = h.last_change || Date.now();
+    ins.run(h.id, h.name, h.port ? `${h.host}:${h.port}` : h.host, 'down', ts, ts, h.severity || 'warning');
+    n++;
+  }
+  return n;
+}
+
+// 读取记录前的自愈：确保「仍掉线的设备」一定有记录可显示。
+// 放在读取路径上，任何导致记录缺失的路径（清空、手工删库、导入覆盖等）
+// 都能在下次查看时自动恢复一致。
+function ensureActiveDownRecords() {
+  try { return rebuildActiveDownRecords(); } catch (_) { return 0; }
+}
+
+module.exports = { initDb, getDb, getSetting, setSetting, cleanupRecords, rebuildActiveDownRecords, ensureActiveDownRecords, listUsers, findUser, addUser, deleteUser, countUsers };
