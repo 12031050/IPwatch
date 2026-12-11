@@ -2,12 +2,13 @@
 // IPwatch 前端逻辑（原生 JS，无框架依赖）
 // 支持 5 个视图 + 访问密码锁；端口/网关模式均可用。
 //
-// API 前缀：从 location.pathname 里正则提取 /app/{appname} 前缀（统一网关模式），
-// 取不到则退回相对路径（直连端口模式，如 http://ip:5210/）。
+// API 前缀：从 location.pathname 里正则提取 /app/{appname} 前缀（统一网关模式）。
+// 关键：尾部斜杠可有可无（config.url 带不带斜杠、桌面是否缓存旧 config 都会影响），
+// 用 (\/|$) 兼容 /app/ipwatch 与 /app/ipwatch/ 两种，避免无斜杠时算出相对路径而落到根路径。
+// 取不到前缀则退回相对路径（直连端口模式，如 http://ip:5210/）。
 // 这样同一份前端在两种访问模型下都能工作，不需要为网关单独打包。
-// 与 fnOS 官方应用（如 fnos-ipam）的做法一致。
 const API = (function () {
-  const m = location.pathname.match(/^(\/app\/[^/]+)\//);
+  const m = location.pathname.match(/^(\/app\/[^/]+)(?:\/|$)/);
   return (m ? m[1] : '') + '/api';
 })();
 const TOKEN_KEY = 'ipwatch_token';

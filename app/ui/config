@@ -7,7 +7,7 @@
       "protocol": "",
       "gatewayPrefix": "/app/ipwatch",
       "gatewaySocket": "app.sock",
-      "url": "/app/ipwatch",
+      "url": "/app/ipwatch/",
       "allUsers": true
     }
   }
