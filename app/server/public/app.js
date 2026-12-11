@@ -17,8 +17,26 @@ const $ = s => document.querySelector(s);
 const state = {
   view: 'overview', hosts: [], summary: null, records: [], recordsTotal: 0, feed: { rows: [], inWindow: 0, hidden: 0 }, editingId: null, timer: null, needSetup: false,
   page: { hosts: 1, down: 1, records: 1 },
-  filter: { q: '', grp: '' }
+  filter: { q: '', grp: '' },
+  defaults: null   // 新设备默认值（来自系统设置的全局探测参数），惰性加载一次
 };
+
+// 读取系统设置里的全局探测参数，作为「添加 IP」的新设备默认值。
+// 只影响新增设备，不动已存在设备各自的间隔/判定值。
+// 惰性加载 + 缓存：首次打开添加弹窗时拉一次，之后复用；失败则回退到 30/3。
+async function ensureDefaults() {
+  if (state.defaults) return state.defaults;
+  try {
+    const s = await api('/settings');
+    state.defaults = {
+      interval: Math.min(Math.max(+s.check_interval || 30, 10), 3600),
+      retries: Math.min(Math.max(+s.retries || 3, 1), 10)
+    };
+  } catch (_) {
+    state.defaults = { interval: 30, retries: 3 };
+  }
+  return state.defaults;
+}
 
 // 自适应分页：每页条数按容器可用高度 ÷ 行高动态计算，窗口大小变化时自动重算。
 // 满页即进入下一页，无需用户手动翻到底；条数不足一屏时不会拉伸行高。
@@ -544,8 +562,22 @@ function openHostModal(h) {
   $('#mHost').value = h ? h.host : '';
   // 端口：单值填 port，多端口（含逗号）填 ports。两者都参与探测，任一有响应即在线。
   $('#mPort').value = h ? portSpecOf(h) : '';
-  $('#mInterval').value = h ? h.interval_s : 30;
-  $('#mRetries').value = h ? h.retries : 3;
+  // 编辑老设备：保留其自身的值，绝不被全局默认值覆盖。
+  if (h) {
+    $('#mInterval').value = h.interval_s;
+    $('#mRetries').value = h.retries;
+  } else {
+    // 新增设备：默认值取自系统设置的全局探测参数（惰性加载）。
+    // 先用内置兜底立即填上，异步拿到真实全局值后再覆盖；用户若已手动改过则不覆盖。
+    $('#mInterval').value = 30;
+    $('#mRetries').value = 3;
+    const token = state.editingId; // 新增时为 null，用于识别弹窗是否仍停留在本次新增
+    ensureDefaults().then(d => {
+      if (state.editingId !== null) return;            // 期间切到了编辑，放弃填充
+      $('#mInterval').value = d.interval;
+      $('#mRetries').value = d.retries;
+    });
+  }
   $('#mGroup').value = h ? (h.grp || '') : '';
   $('#mNotify').value = h && NOTIFY_LABEL[h.notify] ? h.notify : 'default';
   $('#mSeverity').value = h && SEV_LABEL[h.severity] ? h.severity : 'warning';
@@ -857,7 +889,11 @@ function collectMail() {
   return JSON.stringify(body);
 }
 $('#btnSaveProbe').addEventListener('click', async () => {
-  try { await api('/settings', { method: 'POST', body: collectProbe() }); toast('探测参数已保存'); }
+  try {
+    await api('/settings', { method: 'POST', body: collectProbe() });
+    state.defaults = null;   // 全局参数已变，下次新增设备重新读取，避免用旧默认值
+    toast('探测参数已保存，将应用于之后新增的设备');
+  }
   catch (e) { toast('保存失败：' + e.message); }
 });
 $('#btnSaveMail').addEventListener('click', async () => {
