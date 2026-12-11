@@ -51,7 +51,11 @@ start_app() {
     echo "IPwatch: cannot enter application directory: ${APP_DIR}" > "$TRIM_TEMP_LOGFILE"
     exit 1
   }
-  DATA_DIR="$DATA_DIR" GATEWAY_PREFIX="$GATEWAY_PREFIX" PORT="$PORT" node server.js >> "$LOG_FILE" 2>&1 &
+  # 统一网关模式：服务监听 Unix Socket，由 fnOS 网关按 /app/ipwatch 转发。
+  # Socket 文件必须落在 ${TRIM_APPDEST} 下（与 ui/config 的 gatewaySocket 一致）。
+  # 保留端口监听作为兜底：网关不可用时仍可直接访问 http://<ip>:5210/app/ipwatch。
+  DATA_DIR="$DATA_DIR" GATEWAY_PREFIX="$GATEWAY_PREFIX" PORT="$PORT" \
+    SOCKET_PATH="${TRIM_APPDEST}/app.sock" node server.js >> "$LOG_FILE" 2>&1 &
   echo "$!" > "$PID_FILE"
 }
 

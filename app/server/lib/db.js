@@ -104,6 +104,9 @@ function initDb(dataDir) {
   if (!hostCols.includes('maint_enabled')) db.exec("ALTER TABLE hosts ADD COLUMN maint_enabled INTEGER NOT NULL DEFAULT 0");
   if (!hostCols.includes('maint_start')) db.exec("ALTER TABLE hosts ADD COLUMN maint_start TEXT NOT NULL DEFAULT ''");
   if (!hostCols.includes('maint_end')) db.exec("ALTER TABLE hosts ADD COLUMN maint_end TEXT NOT NULL DEFAULT ''");
+  // 多端口候选：逗号分隔（如 "80,443,8080"）。跨网段 + ICMP 受限时的实用方案：
+  // 任一端口有响应即判定在线。旧数据只有 port 单值，保持兼容（port 仍生效）。
+  if (!hostCols.includes('ports')) db.exec("ALTER TABLE hosts ADD COLUMN ports TEXT NOT NULL DEFAULT ''");
 
   const recCols = db.prepare('PRAGMA table_info(records)').all().map(c => c.name);
   if (!recCols.includes('severity')) db.exec("ALTER TABLE records ADD COLUMN severity TEXT DEFAULT ''");

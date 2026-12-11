@@ -17,7 +17,7 @@
     <a data-view="settings" href="#">⚙ 系统设置</a>
   </nav>
   <div class="side-foot">
-    <div class="ver">v0.9.2 · 梦非常浪漫</div>
+    <div class="ver">v0.9.3 · 梦非常浪漫</div>
   </div>
 </aside>
 
@@ -242,8 +242,9 @@
       </div>
       <div class="panel">
         <h3>ℹ 关于</h3>
-        <div class="hint">IPwatch v0.9.2<br>轻量主机在线监测 · ICMP+TCP+ARP 探测 · 邮件/微信报警<br>开发者：梦非常浪漫<br>数据存储：应用数据目录 SQLite，按保留天数自动清理</div>
+        <div class="hint">IPwatch v0.9.3<br>轻量主机在线监测 · ICMP+TCP+ARP 探测 · 邮件/微信报警<br>开发者：梦非常浪漫<br>数据存储：应用数据目录 SQLite，按保留天数自动清理</div>
         <div class="hint" id="runtimeInfo"></div>
+        <div class="hint warn-box" id="icmpWarn" style="display:none"></div>
       </div>
     </div>
   </section>
@@ -257,7 +258,7 @@
     <label>名称<input type="text" id="mName" placeholder="如：主路由 / 摄像头-车库"></label>
     <label>IP 或域名<input type="text" id="mHost" placeholder="192.168.1.1 或 example.com"></label>
     <div class="row2">
-      <label>TCP 端口（可留空，只用 Ping/ARP）<input type="number" id="mPort" value="" min="0" max="65535" placeholder="留空 = 不依赖端口"></label>
+      <label>TCP 端口（可留空，只用 Ping/ARP）<input type="text" id="mPort" value="" placeholder="留空 = 不依赖端口；可填多个，如 80,443"></label>
       <label>探测间隔（秒）<input type="number" id="mInterval" value="30" min="10" max="3600"></label>
     </div>
     <label>连续失败几次判定掉线<input type="number" id="mRetries" value="3" min="1" max="10"></label>

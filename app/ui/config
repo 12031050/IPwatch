@@ -4,9 +4,10 @@
       "title": "IPwatch",
       "icon": "images/icon_{0}.png",
       "type": "iframe",
-      "protocol": "http",
-      "port": "5210",
-      "url": "/",
+      "protocol": "",
+      "gatewayPrefix": "/app/ipwatch",
+      "gatewaySocket": "app.sock",
+      "url": "/app/ipwatch",
       "allUsers": true
     }
   }

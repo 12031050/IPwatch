@@ -1,7 +1,15 @@
 'use strict';
 // IPwatch 前端逻辑（原生 JS，无框架依赖）
-// 支持 5 个视图 + 访问密码锁；API 相对路径，端口/网关模式均可用
-const API = ((location.pathname.indexOf('/app/ipwatch') === 0) ? '/app/ipwatch' : '') + '/api';
+// 支持 5 个视图 + 访问密码锁；端口/网关模式均可用。
+//
+// API 前缀：从 location.pathname 里正则提取 /app/{appname} 前缀（统一网关模式），
+// 取不到则退回相对路径（直连端口模式，如 http://ip:5210/）。
+// 这样同一份前端在两种访问模型下都能工作，不需要为网关单独打包。
+// 与 fnOS 官方应用（如 fnos-ipam）的做法一致。
+const API = (function () {
+  const m = location.pathname.match(/^(\/app\/[^/]+)\//);
+  return (m ? m[1] : '') + '/api';
+})();
 const TOKEN_KEY = 'ipwatch_token';
 
 const $ = s => document.querySelector(s);
@@ -144,6 +152,29 @@ function esc(s) {
 // 地址显示：端口留空（0）时只显示 IP/域名
 function addrText(host, port) { return esc(host) + (port ? ':' + port : ''); }
 
+// 端口输入框的取值：单值走 port 字段，多端口走 ports 字段，合并显示为一个字符串。
+// 后端探测时两者的端口都会尝试，任一有响应即判定在线。
+function portSpecOf(h) {
+  const one = h && h.port ? String(h.port) : '';
+  const many = h && h.ports ? String(h.ports) : '';
+  if (one && many) return one + ',' + many;
+  return one || many;
+}
+
+// 把用户输入的端口串拆成「单值端口」与「多端口列表」：
+// 只填一个数字 → 存 port（保持与历史数据一致）；填多个 → 存 ports。
+function splitPortSpec(input) {
+  const list = String(input || '')
+    .split(/[,，\s]+/)
+    .map(s => parseInt(s, 10))
+    .filter(n => Number.isInteger(n) && n >= 1 && n <= 65535);
+  const uniq = [...new Set(list)];
+  return {
+    port: uniq.length === 1 ? uniq[0] : 0,
+    ports: uniq.length > 1 ? uniq.join(',') : ''
+  };
+}
+
 function toast(msg, ms = 2400) {
   const t = $('#toast');
   t.textContent = msg;
@@ -157,7 +188,9 @@ async function api(path, opts) {
     opts && opts.body ? { 'Content-Type': 'application/json' } : {},
     token() ? { 'X-Auth-Token': token() } : {}
   );
-  const res = await fetch(API + path, opts ? { ...opts, headers } : { headers });
+  // credentials:'same-origin' —— 统一网关模式下必须带上同源 Cookie，
+  // 网关据此识别 NAS 登录态并转发用户身份 Header；缺少它会被网关判为未登录。
+  const res = await fetch(API + path, { credentials: 'same-origin', ...(opts || {}), headers });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) { if (!state.needSetup) showLock(); throw new Error('需要访问密码'); }
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
@@ -199,6 +232,7 @@ $('#setupGo').addEventListener('click', async () => {
   if (p1 !== p2) { $('#setupResult').innerHTML = '<span class="fail">两次输入不一致</span>'; return; }
   try {
     const r = await fetch(API + '/setup-password', {
+      credentials: 'same-origin',
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ password: p1 })
     });
@@ -226,7 +260,7 @@ async function authCheck() {
     const timer = setTimeout(() => ctl.abort(), 8000);
     let r, d;
     try {
-      r = await fetch(API + '/auth-check', { headers: token() ? { 'X-Auth-Token': token() } : {}, signal: ctl.signal });
+      r = await fetch(API + '/auth-check', { credentials: 'same-origin', headers: token() ? { 'X-Auth-Token': token() } : {}, signal: ctl.signal });
       d = await r.json();
     } finally { clearTimeout(timer); }
     if (d.needSetup) { showSetup(); return false; }
@@ -252,6 +286,7 @@ function showBootError(msg) {
 $('#lockGo').addEventListener('click', async () => {
   try {
     const r = await fetch(API + '/auth', {
+      credentials: 'same-origin',
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: $('#lockUser').value.trim(), password: $('#lockPwd').value })
     });
@@ -506,7 +541,8 @@ function openHostModal(h) {
   $('#hostModalTitle').textContent = h ? '编辑主机' : '添加 IP';
   $('#mName').value = h ? h.name : '';
   $('#mHost').value = h ? h.host : '';
-  $('#mPort').value = h ? (h.port || '') : '';
+  // 端口：单值填 port，多端口（含逗号）填 ports。两者都参与探测，任一有响应即在线。
+  $('#mPort').value = h ? portSpecOf(h) : '';
   $('#mInterval').value = h ? h.interval_s : 30;
   $('#mRetries').value = h ? h.retries : 3;
   $('#mGroup').value = h ? (h.grp || '') : '';
@@ -521,9 +557,11 @@ function openHostModal(h) {
 }
 $('#mCancel').addEventListener('click', () => $('#hostModal').style.display = 'none');
 $('#mSave').addEventListener('click', async () => {
+  const ps = splitPortSpec($('#mPort').value);
   const body = JSON.stringify({
     name: $('#mName').value, host: $('#mHost').value,
-    port: +($('#mPort').value || 0), interval_s: +$('#mInterval').value, retries: +$('#mRetries').value,
+    port: ps.port, ports: ps.ports,
+    interval_s: +$('#mInterval').value, retries: +$('#mRetries').value,
     grp: $('#mGroup').value.trim(), notify: $('#mNotify').value,
     severity: $('#mSeverity').value, notify_recovery: +$('#mNotifyRecovery').value,
     maint_enabled: $('#mMaintEnabled').checked ? 1 : 0,
@@ -718,6 +756,7 @@ $('#restoreFile').addEventListener('change', async e => {
     el.innerHTML = '正在还原，请勿关闭页面…';
     const text = await f.text();
     const r = await fetch(API + '/restore', {
+      credentials: 'same-origin',
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Auth-Token': token() },
       body: text
@@ -775,6 +814,22 @@ async function loadSettings() {
     try {
       const st = await api('/status');
       $('#runtimeInfo').innerHTML = `运行环境：Node ${esc(st.node)} · 已运行 ${fmtDur(st.uptime)}<br>数据目录：${esc(st.dataDir)}`;
+      // ICMP 探测诊断：权限受限时明确告知用户「跨网段需填端口」，避免误以为设备掉线
+      const ic = st.icmp || {};
+      const el = $('#icmpWarn');
+      if (el) {
+        if (ic.permissionBlocked) {
+          el.style.display = '';
+          el.innerHTML = '⚠ <b>Ping（ICMP）探测受系统权限限制</b>：当前系统不允许本应用发送 ICMP 包，'
+            + '因此<b>跨网段</b>设备必须填写端口才能探测（否则会被判定为掉线）；同网段设备不受影响。'
+            + '<br>修复只需在 NAS 上执行一次（实测有效）：'
+            + '<code class="cmd">sudo setcap cap_net_raw+ep /bin/ping</code>'
+            + '<br><span class="dim">说明：部分 fnOS 系统丢失了 Debian 默认给 ping 的 cap_net_raw 能力，'
+            + '导致普通用户无法 ping；系统升级后可能需要重新执行。</span>';
+        } else {
+          el.style.display = 'none';
+        }
+      }
     } catch (_) {}
   } catch (e) { console.error(e); }
 }

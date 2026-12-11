@@ -23,18 +23,30 @@ function recordLatency(db, hostId, ok, latency) {
 
 // TCP 探测：connect 成功 = 在线；ECONNREFUSED/ECONNRESET（主机回 RST）= 端口没开但主机在线；
 // 只有超时/网络不可达才算失败。这样门禁机、摄像头等"没有配的端口"也不会被误判掉线。
-function tcpProbe(host, port, timeoutMs = PROBE_TIMEOUT_MS) {
+//
+// 支持多个候选端口（逗号分隔，如 "80,443,8080"）：任一端口有响应即判定在线。
+// 这是应对「跨网段 + ICMP 不可用」最实用的办法 —— 用户自行指定该设备实际开放的
+// 端口，而不是由程序盲猜端口（盲猜会被中间设备的回包误导，产生误判）。
+function parsePorts(port) {
+  const list = String(port == null ? '' : port)
+    .split(/[,，\s]+/)
+    .map(s => parseInt(s, 10))
+    .filter(n => Number.isInteger(n) && n >= 1 && n <= 65535);
+  return [...new Set(list)];
+}
+
+function tcpProbeOne(host, port, timeoutMs) {
   return new Promise(resolve => {
-    if (!(port >= 1 && port <= 65535)) return resolve(-1); // 端口留空：不做 TCP 探测
     const start = Date.now();
     let settled = false;
-    const done = (ok, via) => {
+    let socket;
+    const done = (ok) => {
       if (settled) return;
       settled = true;
-      try { socket.destroy(); } catch (_) {}
+      try { socket && socket.destroy(); } catch (_) {}
       resolve(ok ? Math.max(1, Date.now() - start) : -1);
     };
-    const socket = net.connect({ host, port });
+    try { socket = net.connect({ host, port }); } catch (_) { return resolve(-1); }
     socket.setTimeout(timeoutMs);
     socket.once('connect', () => done(true));
     socket.once('error', e => {
@@ -43,6 +55,22 @@ function tcpProbe(host, port, timeoutMs = PROBE_TIMEOUT_MS) {
       else done(false);
     });
     socket.once('timeout', () => done(false));
+  });
+}
+
+function tcpProbe(host, port, timeoutMs = PROBE_TIMEOUT_MS) {
+  return new Promise(resolve => {
+    const ports = parsePorts(port);
+    if (!ports.length) return resolve(-1); // 端口留空：不做 TCP 探测
+    // 端口串行探测：任一有响应即在线；整体耗时受超时约束，故单端口超时取总预算的一部分
+    (async () => {
+      const per = Math.max(800, Math.floor(timeoutMs / ports.length));
+      for (const p of ports) {
+        const r = await tcpProbeOne(host, p, per);
+        if (r >= 0) return resolve(r);
+      }
+      resolve(-1);
+    })();
   });
 }
 
@@ -109,47 +137,92 @@ function parsePingRtt(text) {
   return Number.isFinite(v) && v >= 0 ? v : null;
 }
 
+// ICMP 探测的失败原因分类（用于给用户明确提示，而不是静默判定掉线）。
+const ICMP_FAIL = {
+  NONE: '',            // 成功
+  TIMEOUT: 'timeout',  // 目标无响应 —— 真的可能掉线，也可能是禁 ping
+  PERMISSION: 'perm',  // 系统权限不允许发 ICMP（ping_group_range / CAP_NET_RAW）
+  ABSENT: 'absent'     // 系统没有 ping 命令
+};
+
+// 最近一次 ICMP 探测的失败原因，供 /status 与前端展示。
+let icmpLastError = '';
+
+// 识别 ping 的权限类失败。
+// Linux iputils-ping 在无 raw socket 权限时输出：
+//   "ping: socktype: SOCK_RAW" / "ping: socket: Operation not permitted"
+//   "ping: => missing cap_net_raw+p capability or setuid?"
+// 退出码通常为 2；部分发行版为 1。
+// 这种情况与「目标无响应」完全不同：前者是本机发不出包，后者才是真的掉线。
+//
+// ⚠️ 重要背景（已在真实 fnOS 1.2.1202 上实测）：
+//   Debian 的 iputils-ping.postinst 会在安装时执行 `setcap cap_net_raw+ep /bin/ping`，
+//   让非特权用户也能发 ICMP。但部分 fnOS 系统上这个 file capability 会丢失
+//   （表现为 /bin/ping 权限为 -rwxr-xr-x 且 getcap 为空），叠加内核
+//   net.ipv4.ping_group_range=1 0（空区间）后，**任何非 root 用户都发不出 ICMP**。
+//   结果就是：应用只能靠 TCP 探测 → 跨网段目标必须填端口才能探测通。
+//   修复只需一行：sudo setcap cap_net_raw+ep /bin/ping（实测修复后跨网段 ICMP 立即恢复）。
+function isPermissionDenied(stderrText, code) {
+  const s = String(stderrText || '').toLowerCase();
+  if (!s) return false;
+  const hit = s.includes('operation not permitted')
+    || s.includes('permission denied')
+    || s.includes('ping_group_range')
+    || s.includes('socket: operation')
+    || s.includes('raw sockets')
+    || s.includes('cap_net_raw');
+  return hit || (code === 2 && /not permitted|permission|range/i.test(s));
+}
+
 // ICMP ping：调用系统 ping（飞牛基础系统自带 iputils-ping）。
 // 延迟取 ping 输出里的真实 RTT，而不是"spawn 子进程到退出"的墙钟耗时——
 // 后者包含进程启动与事件循环调度开销，在 NAS 上可达数百毫秒，会让趋势图整体虚高。
-// 注意：第三方应用以低权用户运行，若内核 ping_group_range 不允许，退出码非 0，会自动回退 TCP，不影响判定。
+// ⚠️ 关键：第三方应用以低权用户运行，若内核 ping_group_range 不允许该用户组发 ICMP，
+//    ping 会因权限失败（而非目标无响应）。必须区分这两者，否则跨网段目标会被
+//    误判为掉线，而用户完全看不出原因。权限不足时通过 ICMP_FAIL.PERMISSION 报出。
 function icmpProbe(host, timeoutMs = PING_TIMEOUT_MS) {
   return new Promise(resolve => {
-    if (pingUnavailable) return resolve(-1);
+    if (pingUnavailable) { icmpLastError = ICMP_FAIL.ABSENT; return resolve(-1); }
     const start = Date.now();
     const args = process.platform === 'win32'
       ? ['-n', '1', '-w', String(timeoutMs), host]
       : ['-c', '1', '-W', String(Math.ceil(timeoutMs / 1000)), host];
-    let settled = false, child, out = '';
+    let settled = false, child, out = '', err = '';
     const finish = (ok, noCmd) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (noCmd) pingUnavailable = true;
-      if (!ok) return resolve(-1);
+      if (noCmd) { pingUnavailable = true; icmpLastError = ICMP_FAIL.ABSENT; }
+      if (!ok) {
+        // 权限不足与真超时分开记账：前者是本机发不出包，不代表设备掉线
+        icmpLastError = isPermissionDenied(err, lastCode) ? ICMP_FAIL.PERMISSION : ICMP_FAIL.TIMEOUT;
+        return resolve(-1);
+      }
+      icmpLastError = ICMP_FAIL.NONE;
       const rtt = parsePingRtt(out);
       // 真实 RTT 优先；某些 ping 实现输出格式特殊解析不到时，回退墙钟耗时（至少不会判失败）
       resolve(rtt != null ? rtt : Math.max(1, Date.now() - start));
     };
+    let lastCode = 0;
     try {
-      child = spawn('ping', args, { stdio: ['ignore', 'pipe', 'ignore'] });
+      // 捕获 stderr：权限错误信息只出现在 stderr，忽略它就等于放弃诊断
+      child = spawn('ping', args, { stdio: ['ignore', 'pipe', 'pipe'] });
       child.stdout.on('data', chunk => { out += chunk.toString(); });
+      child.stderr.on('data', chunk => { err += chunk.toString(); });
       child.once('error', e => finish(false, e && e.code === 'ENOENT'));
-      child.once('close', code => finish(code === 0, false));
+      child.once('close', code => { lastCode = code; finish(code === 0, false); });
     } catch (_) { return finish(false, true); }
     const timer = setTimeout(() => { try { child.kill(); } catch (_) {} finish(false, false); }, timeoutMs + 400);
   });
 }
 
 // 综合可达性（端口可留空）：
-// ① ICMP 通 → 在线；
-// ② 配了端口 → TCP 连上或收到 RST 都算在线（RST 说明主机活着、只是端口没开）；
-// ③ 同网段 ARP 拿到 MAC → 在线（不依赖 ping 和端口，专治禁 ping/无端口的设备）。
-// ⚠️ 不用「常见端口兜底」：中间设备（如本机 DNS/网关）回包会造成误判。
-async function reachability(host, port) {
+// 端口来源有两处：port（单值，历史字段）与 ports（多端口候选，逗号分隔），两者合并生效。
+async function reachability(host, port, extraPorts) {
   const icmp = await icmpProbe(host);
   if (icmp >= 0) return { ok: true, latency: icmp, via: 'icmp' };
-  const own = await tcpProbe(host, port, PROBE_TIMEOUT_MS);
+  const portSpec = extraPorts ? `${port || ''},${extraPorts}` : port;
+  const own = await tcpProbe(host, portSpec, PROBE_TIMEOUT_MS);
   if (own >= 0) return { ok: true, latency: own, via: 'tcp' };
   const arp = await arpProbe(host);
   // ARP 只是"问 MAC 拿回应"，没有 RTT 概念；返回 null 让前端显示 —，曲线也不画假点
@@ -217,7 +290,7 @@ class Monitor {
   async probeHost(h, def) {
     const db = getDb();
     const now = Date.now();
-    const probe = await reachability(h.host, h.port);
+    const probe = await reachability(h.host, h.port, h.ports);
     const latency = probe.latency;
     const retries = Math.max(1, h.retries || def.retries);
 
@@ -258,7 +331,7 @@ class Monitor {
 
   // 手动立即探测（不触发状态机/通知，只返回结果）
   async probeOnce(h) {
-    const probe = await reachability(h.host, h.port);
+    const probe = await reachability(h.host, h.port, h.ports);
     const db = getDb();
     if (probe.ok) {
       db.prepare('UPDATE hosts SET last_latency = ?, last_check = ? WHERE id = ?').run(probe.latency, Date.now(), h.id);
@@ -270,4 +343,43 @@ class Monitor {
   }
 }
 
-module.exports = { Monitor, tcpProbe };
+// 导出 ICMP 探测诊断信息，供 /status 与前端展示。
+// 返回 { lastError, permissionBlocked, hint }：
+//   lastError —— 最近一次 ICMP 失败的分类（'' 成功，'perm' 权限不足，'timeout' 超时，'absent' 无 ping 命令）
+//   permissionBlocked —— 权限不足时为 true，此时跨网段目标必须填写端口才能探测
+//   hint —— 面向用户的修复指引（仅权限不足时给出）
+function icmpDiagnostics() {
+  const blocked = icmpLastError === ICMP_FAIL.PERMISSION;
+  return {
+    lastError: icmpLastError,
+    permissionBlocked: blocked,
+    hint: blocked
+      ? '系统 ping 缺少 cap_net_raw 能力，非特权用户无法发送 ICMP 包。'
+        + '在 NAS 上执行一次即可恢复（实测有效）：sudo setcap cap_net_raw+ep /bin/ping'
+      : ''
+  };
+}
+
+// 启动时主动做一次 ICMP 能力自检：不依赖业务探测轮次，
+// 这样即使当前没有任何设备，系统也能立刻知道 ICMP 是否可用。
+// 自检目标是本机默认网关（一定存在且同网段），只有明确的权限错误才记为权限问题；
+// 网关禁 ping 造成的超时不算故障（ICMP_FAIL.TIMEOUT 会被清回 NONE）。
+async function selfCheckIcmp() {
+  if (process.platform !== 'linux') { icmpLastError = ICMP_FAIL.NONE; return; }
+  try {
+    const os = require('os');
+    const nets = os.networkInterfaces();
+    let gw = null;
+    for (const list of Object.values(nets)) {
+      for (const n of list || []) {
+        if (n.family === 'IPv4' && !n.internal) { gw = n.address; break; }
+      }
+      if (gw) break;
+    }
+    // 用本机自身地址自检：必然可达，且能验证 raw socket 是否可用
+    await icmpProbe(gw || '127.0.0.1', 1200);
+    if (icmpLastError === ICMP_FAIL.TIMEOUT) icmpLastError = ICMP_FAIL.NONE;
+  } catch (_) {}
+}
+
+module.exports = { Monitor, tcpProbe, icmpDiagnostics, selfCheckIcmp, parsePorts, ICMP_FAIL };

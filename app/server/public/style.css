@@ -93,6 +93,12 @@ body{background:var(--bg);color:var(--txt);display:flex;overflow:hidden;}
 .warn-box .wb-icon{color:var(--red);font-size:16px;line-height:1.3;}
 .warn-box .wb-txt{font-size:13px;color:var(--txt);line-height:1.65;}
 .warn-box .wb-txt b{color:var(--red);}
+/* ICMP 权限提示（长文本块，不用 flex 布局，避免文字被挤成竖排） */
+.hint.warn-box{display:block;font-size:13px;line-height:1.75;}
+.hint.warn-box code.cmd{display:inline-block;margin:4px 0;padding:5px 10px;border-radius:6px;
+  background:rgba(0,0,0,.42);border:1px solid var(--line);color:var(--blue);
+  font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;word-break:break-all;}
+.hint.warn-box .dim{color:var(--sub);font-size:12px;}
 .tbl-wrap{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;}
 .tbl-wrap.full{margin-bottom:30px;}
 .tbl-head{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;font-size:15px;font-weight:600;}

@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { initDb, getDb, getSetting, setSetting, cleanupRecords, rebuildActiveDownRecords, ensureActiveDownRecords, listUsers, findUser, addUser, deleteUser, countUsers } = require('./lib/db');
-const { Monitor } = require('./lib/monitor');
+const { Monitor, icmpDiagnostics, selfCheckIcmp } = require('./lib/monitor');
 const { sendMail, sendWx } = require('./lib/notify');
 
 const PORT = process.env.PORT || 5001;
@@ -17,7 +17,9 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 // 从 manifest 读取版本号，避免多处硬编码导致与应用实际版本不一致。
 function readManifestVersion() {
   try {
-    const mf = fs.readFileSync(path.join(__dirname, '..', '..', 'manifest'), 'utf8');
+    // server.js 在 <target>/server/，manifest 在 <target>/manifest → 上一级即可。
+    // 注意：不能用 '../..'（那是 <target>/../manifest，实机安装布局下读不到）。
+    const mf = fs.readFileSync(path.join(__dirname, '..', 'manifest'), 'utf8');
     const m = mf.match(/^\s*version\s*=\s*(\S+)/m);
     return m ? m[1] : '0.0.0';
   } catch (_) { return '0.0.0'; }
@@ -200,6 +202,9 @@ const monitor = new Monitor(onMonitorEvent);
 // IPWATCH_NO_MONITOR=1 时不启动探测引擎，仅供本地截图/调试使用；
 // 正式运行不设置该变量，行为不变。
 if (process.env.IPWATCH_NO_MONITOR !== '1') monitor.start();
+// ICMP 能力自检：启动后立刻探一次，把「系统不允许发 ICMP」这类权限问题
+// 暴露到界面上，而不是等到某台设备掉线了才让用户去猜原因。
+setTimeout(() => { selfCheckIcmp().catch(() => {}); }, 1500);
 
 // ---------- 持续掉线重复提醒定时器（每 1 分钟检查一次） ----------
 // 对仍掉线、已启用重复提醒（repeat_notify_hours>0）的设备：距上次通知超过 N 小时则重发
@@ -332,6 +337,15 @@ function validateHost(body) {
   const host = String(body.host || '').trim().slice(0, 120);
   const portRaw = parseInt(body.port, 10);
   const port = Number.isNaN(portRaw) ? 0 : portRaw; // 留空 = 0，不用端口探测
+  // 多端口候选（逗号分隔）。跨网段 + ICMP 受限时，用户可指定该设备实际开放的
+  // 若干端口，任一有响应即判定在线。只允许合法端口号，最多 8 个，避免探测耗时过长。
+  const ports = String(body.ports || '')
+    .split(/[,，\s]+/)
+    .map(s => parseInt(s, 10))
+    .filter(n => Number.isInteger(n) && n >= 1 && n <= 65535)
+    .filter((n, i, a) => a.indexOf(n) === i)
+    .slice(0, 8)
+    .join(',');
   const interval = parseInt(body.interval_s, 10) || 30;
   const retries = parseInt(body.retries, 10) || 3;
   const grp = String(body.grp || '').trim().slice(0, 32);
@@ -347,13 +361,16 @@ function validateHost(body) {
   // 端口可留空（0）：只用 Ping + ARP 判定在线，不依赖任何 TCP 端口
   if (!(port >= 0 && port <= 65535)) return { err: '端口留空或填 1-65535' };
   return {
-    name, host, port, interval: Math.min(Math.max(interval, 10), 3600),
+    name, host, port, ports, interval: Math.min(Math.max(interval, 10), 3600),
     retries: Math.min(Math.max(retries, 1), 10), grp, notify,
     severity, notifyRecovery, maintEnabled, maintStart, maintEnd
   };
 }
 
-const server = http.createServer(async (req, res) => {
+// 请求处理器：网关 socket 与 TCP 端口两个入口共用同一套路由逻辑。
+// 注意：同一个 http.Server 实例不能 listen 两次（ERR_SERVER_ALREADY_LISTEN），
+// 因此两个入口各自创建 server 实例，但共用这个 handler。
+const handleRequest = async (req, res) => {
   try {
     let pathname = (req.url || '/').split('?')[0];
     // 统一网关前缀剥离（兼容根路径访问）
@@ -436,6 +453,8 @@ const server = http.createServer(async (req, res) => {
           uptime: Math.round(process.uptime()),
           // 只返回数据目录的末级名称，不暴露完整服务器路径
           dataDir: path.basename(DATA_DIR) || DATA_DIR,
+          // ICMP 探测诊断：权限受限时前端提示「跨网段需填端口」，而不是让用户误以为设备掉线
+          icmp: icmpDiagnostics(),
           user: userid
         });
       }
@@ -463,8 +482,8 @@ const server = http.createServer(async (req, res) => {
         const v = validateHost(body);
         if (v.err) return sendJson(res, 400, { error: v.err });
         const r = getDb().prepare(
-          'INSERT INTO hosts (name, host, port, interval_s, retries, grp, notify, severity, notify_recovery, maint_enabled, maint_start, maint_end, creator, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        ).run(v.name, v.host, v.port, v.interval, v.retries, v.grp, v.notify, v.severity, v.notifyRecovery, v.maintEnabled, v.maintStart, v.maintEnd, userid, Date.now());
+          'INSERT INTO hosts (name, host, port, ports, interval_s, retries, grp, notify, severity, notify_recovery, maint_enabled, maint_start, maint_end, creator, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        ).run(v.name, v.host, v.port, v.ports, v.interval, v.retries, v.grp, v.notify, v.severity, v.notifyRecovery, v.maintEnabled, v.maintStart, v.maintEnd, userid, Date.now());
         return sendJson(res, 200, { id: r.lastInsertRowid });
       }
 
@@ -485,8 +504,8 @@ const server = http.createServer(async (req, res) => {
           const v = validateHost(body);
           if (v.err) return sendJson(res, 400, { error: v.err });
           const paused = body.paused !== undefined ? (body.paused ? 1 : 0) : host.paused;
-          db.prepare('UPDATE hosts SET name = ?, host = ?, port = ?, interval_s = ?, retries = ?, grp = ?, notify = ?, severity = ?, notify_recovery = ?, maint_enabled = ?, maint_start = ?, maint_end = ?, paused = ? WHERE id = ?')
-            .run(v.name, v.host, v.port, v.interval, v.retries, v.grp, v.notify, v.severity, v.notifyRecovery, v.maintEnabled, v.maintStart, v.maintEnd, paused, id);
+          db.prepare('UPDATE hosts SET name = ?, host = ?, port = ?, ports = ?, interval_s = ?, retries = ?, grp = ?, notify = ?, severity = ?, notify_recovery = ?, maint_enabled = ?, maint_start = ?, maint_end = ?, paused = ? WHERE id = ?')
+            .run(v.name, v.host, v.port, v.ports, v.interval, v.retries, v.grp, v.notify, v.severity, v.notifyRecovery, v.maintEnabled, v.maintStart, v.maintEnd, paused, id);
           return sendJson(res, 200, { ok: true });
         }
         if (method === 'DELETE') {
@@ -742,21 +761,35 @@ const server = http.createServer(async (req, res) => {
     console.error('[server]', e.message);
     try { sendJson(res, 500, { error: e.message }); } catch (_) {}
   }
-});
+};
 
 // ---------- 启动 ----------
 process.on('SIGTERM', () => { monitor.stop(); process.exit(0); });
 process.on('SIGINT', () => { monitor.stop(); process.exit(0); });
 
+// 同时提供两个入口，互为兜底：
+// ① Unix Socket —— 统一网关转发（/app/ipwatch）。同域路径，反向代理/内网穿透能正确转发，
+//    远程访问不会出现 iframe 加载内网地址失败导致的灰屏。
+// ② TCP 端口 —— 保留直连能力（http://<nas-ip>:5210/app/ipwatch），
+//    供网关异常时排查、或用户用 IP+端口直接访问。
+// 两个入口必须用不同的 http.Server 实例（同一实例 listen 两次会抛
+// ERR_SERVER_ALREADY_LISTEN），但共用 handleRequest 路由逻辑。
 if (SOCKET_PATH) {
   try { fs.rmSync(SOCKET_PATH, { force: true }); } catch (_) {}
-  server.listen(SOCKET_PATH, () => {
+  const gwServer = http.createServer(handleRequest);
+  gwServer.listen(SOCKET_PATH, () => {
     console.log(`IPwatch server listening on ${SOCKET_PATH} (gateway: ${GATEWAY_PREFIX})`);
     console.log(`data dir: ${DATA_DIR}`);
   });
   // 网关转发进程可能属不同用户，放开 socket 权限
   setInterval(() => { try { fs.chmodSync(SOCKET_PATH, 0o666); } catch (_) {} }, 3000).unref();
+
+  const portServer = http.createServer(handleRequest);
+  portServer.listen(PORT, () => {
+    console.log(`IPwatch fallback port listening on ${PORT}${GATEWAY_PREFIX}`);
+  });
 } else {
+  const server = http.createServer(handleRequest);
   server.listen(PORT, () => {
     console.log(`IPwatch server running at http://localhost:${PORT}${GATEWAY_PREFIX}`);
     console.log(`data dir: ${DATA_DIR}`);

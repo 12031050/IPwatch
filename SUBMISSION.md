@@ -1,8 +1,8 @@
-# IPwatch v0.9.2 上架审核说明与提交材料
+# IPwatch v0.9.3 上架审核说明与提交材料
 
 开发者/发布者：梦非常浪漫
 应用标识：ipwatch
-版本：0.9.2
+版本：0.9.3
 说明用途：以下内容供开发者中心「审核说明」填写，不作为商店介绍展示。
 
 ---
@@ -54,7 +54,7 @@ IPwatch（IP 哨兵）是一款在飞牛 fnOS 本地运行的主机在线监测�
 
 | 材料 | 位置 | 状态 |
 |---|---|---|
-| 签名安装包 | `ipwatch_v0.9.2-signed.fpk`（Ctp 根目录） | 已就绪，版本 0.9.2，SHA-256 `2c0186264c7e0d5adedf23f9acdb33878dab49cd2a5fbd893013b3bda5273578` |
+| 签名安装包 | `ipwatch_v0.9.3-signed.fpk`（Ctp 根目录） | 已就绪，版本 0.9.3，SHA-256 `b24d131de4ef4ad3d09426a871e79d79f9ae5e374f7aa3d7946ab4452b0374e6` |
 | 桌面截图 · 监控总览 | `store-shots/desktop-overview.png` (1920×1080) | 已就绪 |
 | 桌面截图 · 设备管理 | `store-shots/desktop-hosts.png` (1920×1080) | 已就绪 |
 | 桌面截图 · 报警记录 | `store-shots/desktop-records.png` (1920×1080) | 已就绪 |
