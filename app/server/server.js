@@ -500,19 +500,32 @@ const handleRequest = async (req, res) => {
         const ins = db.prepare(
           'INSERT INTO hosts (name, host, port, ports, interval_s, retries, grp, notify, severity, notify_recovery, maint_enabled, maint_start, maint_end, creator, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
-        const result = { added: 0, skipped: 0, invalid: 0, errors: [] };
+        // 追加模式遇到同名同 IP 时更新其配置字段（探测状态/失败次数不动），
+        // 这样「导出 CSV → 表格里改 → 再导入」的批量编辑流程才会生效。
+        const upd = db.prepare(
+          'UPDATE hosts SET name=?, port=?, ports=?, interval_s=?, retries=?, grp=?, notify=?, severity=?, notify_recovery=?, maint_enabled=?, maint_start=?, maint_end=? WHERE id=?'
+        );
+        const result = { added: 0, updated: 0, skipped: 0, invalid: 0, errors: [] };
         // node:sqlite 没有 transaction() 包装，用显式 BEGIN/COMMIT/ROLLBACK（与 /restore 一致）
         db.exec('BEGIN IMMEDIATE');
         try {
           if (mode === 'replace') db.prepare('DELETE FROM hosts').run();
-          const seen = new Set(db.prepare('SELECT name, host FROM hosts').all().map(h => h.name + '|' + h.host));
+          const byKey = new Map();
+          if (mode === 'append') {
+            for (const h of db.prepare('SELECT id, name, host FROM hosts').all()) byKey.set(h.name + '|' + h.host, h.id);
+          }
           for (const item of list) {
             const v = validateHost(item);
             if (v.err) { result.invalid++; if (result.errors.length < 10) result.errors.push(v.err); continue; }
             const key = v.name + '|' + v.host;
-            if (seen.has(key)) { result.skipped++; continue; }
+            const existId = mode === 'append' ? byKey.get(key) : null;
+            if (existId != null) {
+              upd.run(v.name, v.port, v.ports, v.interval, v.retries, v.grp, v.notify, v.severity, v.notifyRecovery, v.maintEnabled, v.maintStart, v.maintEnd, existId);
+              result.updated++;
+              continue;
+            }
             ins.run(v.name, v.host, v.port, v.ports, v.interval, v.retries, v.grp, v.notify, v.severity, v.notifyRecovery, v.maintEnabled, v.maintStart, v.maintEnd, userid, Date.now());
-            seen.add(key);
+            byKey.set(key, -1);
             result.added++;
           }
           db.exec('COMMIT');

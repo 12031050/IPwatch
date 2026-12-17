@@ -499,7 +499,8 @@ const HOST_CSV_COLS = [
   ['maint_enabled', '维护窗口'], ['maint_start', '维护开始'], ['maint_end', '维护结束']
 ];
 const SEV_REV = { '提示': 'info', '警告': 'warning', '严重': 'critical', info: 'info', warning: 'warning', critical: 'critical' };
-const NOTIFY_REV = { '跟随全局': 'default', '仅邮件': 'mail', '仅Webhook推送': 'wx', '邮件+推送': 'both', '不通知': 'none', default: 'default', mail: 'mail', wx: 'wx', both: 'both', none: 'none' };
+// 导入映射需覆盖导出时 NOTIFY_LABEL 用的文字（邮件 / Webhook），否则原样导回会丢配置。
+const NOTIFY_REV = { '跟随全局': 'default', '邮件': 'mail', '仅邮件': 'mail', 'Webhook': 'wx', '仅Webhook推送': 'wx', 'Webhook推送': 'wx', '邮件+推送': 'both', '不通知': 'none', default: 'default', mail: 'mail', wx: 'wx', both: 'both', none: 'none' };
 const csvCell = c => `"${String(c == null ? '' : c).replace(/"/g, '""')}"`;
 function parseCsvLine(line) {
   const out = []; let cur = ''; let q = false;
@@ -569,7 +570,7 @@ $('#btnImportHosts').addEventListener('click', async () => {
     const mode = document.querySelector('input[name="ioMode"]:checked').value;
     el.innerHTML = '<span class="dur">正在导入…</span>';
     const r = await api('/hosts/batch', { method: 'POST', body: JSON.stringify({ mode, hosts }) });
-    el.innerHTML = `<span class="ok">✓ 导入完成：新增 ${r.added} 台，跳过 ${r.skipped} 台${r.invalid ? `，无效 ${r.invalid} 条` : ''}</span>`
+    el.innerHTML = `<span class="ok">✓ 导入完成：新增 ${r.added} 台，更新 ${r.updated || 0} 台${r.skipped ? `，跳过 ${r.skipped} 台` : ''}${r.invalid ? `，无效 ${r.invalid} 条` : ''}</span>`
       + (r.errors && r.errors.length ? `<br><span class="fail">${esc(r.errors.join('；'))}</span>` : '');
     refreshAll();
   } catch (e) { el.innerHTML = `<span class="fail">导入失败：${esc(e.message)}</span>`; }
