@@ -67,10 +67,6 @@
   <section id="view-hosts" style="display:none">
     <div class="top">
       <h1>设备管理</h1>
-      <div class="act">
-        <button class="btn ghost" id="btnProbeAll2">⟳ 立即探测全部</button>
-        <button class="btn" id="btnAddHost">＋ 添加 IP</button>
-      </div>
     </div>
     <div class="tbl-wrap full">
       <div class="tbl-head">监控设备 <span class="tag">Ping / ARP / 端口（可留空）· 全部设备在此维护</span></div>
@@ -79,6 +75,11 @@
         <select id="hostFilterGrp"><option value="">全部分组</option></select>
         <button type="button" class="btn ghost" id="hostFilterClear">清空筛选</button>
         <span class="fi" id="hostFilterInfo"></span>
+        <div class="fb-actions">
+          <button type="button" class="btn ghost" id="btnHostIO" title="导出/导入监控设备配置表">⇅ 导出导入 监控设备</button>
+          <button type="button" class="btn ghost" id="btnProbeAll2">⟳ 立即探测全部</button>
+          <button type="button" class="btn" id="btnAddHost">＋ 添加 IP</button>
+        </div>
       </div>
       <div class="tool-bar">
         <span class="tb-info" id="hostToolInfo">共 0 台 · 每页按窗口高度自适应</span>
@@ -86,7 +87,7 @@
       <div class="tbl-scroll" id="hostScroll">
         <table class="host-table">
           <colgroup>
-            <col style="width:180px"><col style="width:150px"><col style="width:150px"><col style="width:72px">
+            <col style="width:180px"><col style="width:150px"><col style="width:218px"><col style="width:72px">
             <col style="width:78px"><col style="width:110px"><col style="width:96px"><col style="width:82px"><col style="width:86px">
             <col style="width:200px">
           </colgroup>
@@ -298,6 +299,31 @@
     <div class="modal-foot">
       <button class="btn ghost" id="mCancel">取消</button>
       <button class="btn" id="mSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 导出导入监控设备弹窗 ===== -->
+<div class="modal-mask" id="hostIOModal" style="display:none">
+  <div class="modal" style="width:520px;max-width:95vw">
+    <span class="modal-close" id="ioClose" title="关闭">×</span>
+    <h3>导出 / 导入监控设备</h3>
+    <div class="hint" style="margin-bottom:14px">导出为 CSV 配置表（可用 Excel/WPS 打开编辑）；导入时按表头匹配字段，可追加或覆盖现有设备。</div>
+    <div class="io-block">
+      <div class="io-title">① 导出配置表</div>
+      <div class="hint">把当前所有监控设备导出为 CSV 文件，包含名称、IP、端口、分组、级别、通知、探测间隔、掉线判定等列。</div>
+      <button type="button" class="btn" id="btnExportHosts" style="margin-top:10px">↓ 导出监控设备 CSV</button>
+    </div>
+    <div class="io-block">
+      <div class="io-title">② 导入配置表</div>
+      <div class="hint">选择之前导出的 CSV 文件（首行为表头）。导入方式：</div>
+      <label class="io-radio"><input type="radio" name="ioMode" value="append" checked style="width:auto;margin:0 8px 0 0"> 追加：保留现有设备，导入新设备（同名同 IP 跳过）</label>
+      <label class="io-radio"><input type="radio" name="ioMode" value="replace" style="width:auto;margin:0 8px 0 0"> 覆盖：清空现有设备，仅保留导入的设备</label>
+      <input type="file" id="hostIOFile" accept=".csv,text/csv" style="display:none">
+      <button type="button" class="btn ghost" id="btnPickHostFile" style="margin-top:10px">选择 CSV 文件</button>
+      <span id="hostIOFileName" class="dim" style="margin-left:10px;font-size:12px"></span>
+      <button type="button" class="btn" id="btnImportHosts" style="margin-top:10px">↑ 开始导入</button>
+      <div id="ioResult" class="hint" style="margin-top:10px"></div>
     </div>
   </div>
 </div>

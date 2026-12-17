@@ -491,6 +491,90 @@ async function probeAll() {
 $('#btnProbeAll2').addEventListener('click', probeAll);
 $('#btnAddHost').addEventListener('click', () => openHostModal(null));
 
+// ---------- 导出 / 导入监控设备 ----------
+const HOST_CSV_COLS = [
+  ['name', '名称'], ['host', 'IP/域名'], ['port', '端口'], ['ports', '多端口'],
+  ['grp', '分组'], ['severity', '告警级别'], ['notify', '通知方式'],
+  ['notify_recovery', '恢复通知'], ['interval_s', '探测间隔(秒)'], ['retries', '掉线判定次数'],
+  ['maint_enabled', '维护窗口'], ['maint_start', '维护开始'], ['maint_end', '维护结束']
+];
+const SEV_REV = { '提示': 'info', '警告': 'warning', '严重': 'critical', info: 'info', warning: 'warning', critical: 'critical' };
+const NOTIFY_REV = { '跟随全局': 'default', '仅邮件': 'mail', '仅Webhook推送': 'wx', '邮件+推送': 'both', '不通知': 'none', default: 'default', mail: 'mail', wx: 'wx', both: 'both', none: 'none' };
+const csvCell = c => `"${String(c == null ? '' : c).replace(/"/g, '""')}"`;
+function parseCsvLine(line) {
+  const out = []; let cur = ''; let q = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (q) { if (ch === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+    else { if (ch === '"') q = true; else if (ch === ',') { out.push(cur); cur = ''; } else cur += ch; }
+  }
+  out.push(cur); return out;
+}
+$('#btnHostIO').addEventListener('click', () => {
+  $('#ioResult').innerHTML = '';
+  $('#hostIOModal').style.display = 'flex';
+});
+$('#ioClose').addEventListener('click', () => { $('#hostIOModal').style.display = 'none'; });
+$('#btnPickHostFile').addEventListener('click', () => $('#hostIOFile').click());
+$('#hostIOFile').addEventListener('change', e => {
+  $('#hostIOFileName').textContent = e.target.files[0] ? e.target.files[0].name : '';
+});
+$('#btnExportHosts').addEventListener('click', () => {
+  const rows = [HOST_CSV_COLS.map(c => c[1])];
+  for (const h of state.hosts) {
+    rows.push(HOST_CSV_COLS.map(c => {
+      const k = c[0];
+      if (k === 'severity') return SEV_LABEL[h.severity] || '警告';
+      if (k === 'notify') return NOTIFY_LABEL[h.notify] || '跟随全局';
+      if (k === 'notify_recovery') return h.notify_recovery === 0 ? '不发送' : h.notify_recovery === 1 ? '发送' : '跟随全局';
+      if (k === 'maint_enabled') return h.maint_enabled ? '是' : '否';
+      return h[k] == null ? '' : h[k];
+    }));
+  }
+  const csv = '\ufeff' + rows.map(r => r.map(csvCell).join(',')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = `ipwatch-hosts-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  $('#ioResult').innerHTML = `<span class="ok">✓ 已导出 ${state.hosts.length} 台设备</span>`;
+});
+$('#btnImportHosts').addEventListener('click', async () => {
+  const file = $('#hostIOFile').files[0];
+  const el = $('#ioResult');
+  if (!file) { el.innerHTML = '<span class="fail">请先选择 CSV 文件</span>'; return; }
+  try {
+    const text = await file.text();
+    const lines = text.replace(/^\ufeff/, '').split(/\r?\n/).filter(l => l.trim());
+    if (lines.length < 2) { el.innerHTML = '<span class="fail">CSV 无数据行</span>'; return; }
+    const head = parseCsvLine(lines[0]).map(s => s.trim());
+    const idx = {};
+    HOST_CSV_COLS.forEach(c => { const i = head.indexOf(c[1]); if (i >= 0) idx[c[0]] = i; });
+    if (idx.name == null || idx.host == null) { el.innerHTML = '<span class="fail">表头缺少「名称」或「IP/域名」列</span>'; return; }
+    const hosts = [];
+    for (let li = 1; li < lines.length; li++) {
+      const cells = parseCsvLine(lines[li]);
+      const get = k => idx[k] == null ? '' : (cells[idx[k]] || '').trim();
+      hosts.push({
+        name: get('name'), host: get('host'), port: get('port'), ports: get('ports'),
+        grp: get('grp'),
+        severity: SEV_REV[get('severity')] || 'warning',
+        notify: NOTIFY_REV[get('notify')] || 'default',
+        notify_recovery: get('notify_recovery') === '不发送' ? 0 : get('notify_recovery') === '发送' ? 1 : -1,
+        interval_s: get('interval_s') || 30,
+        retries: get('retries') || 3,
+        maint_enabled: get('maint_enabled') === '是' ? 1 : 0,
+        maint_start: get('maint_start'), maint_end: get('maint_end')
+      });
+    }
+    const mode = document.querySelector('input[name="ioMode"]:checked').value;
+    el.innerHTML = '<span class="dur">正在导入…</span>';
+    const r = await api('/hosts/batch', { method: 'POST', body: JSON.stringify({ mode, hosts }) });
+    el.innerHTML = `<span class="ok">✓ 导入完成：新增 ${r.added} 台，跳过 ${r.skipped} 台${r.invalid ? `，无效 ${r.invalid} 条` : ''}</span>`
+      + (r.errors && r.errors.length ? `<br><span class="fail">${esc(r.errors.join('；'))}</span>` : '');
+    refreshAll();
+  } catch (e) { el.innerHTML = `<span class="fail">导入失败：${esc(e.message)}</span>`; }
+});
+
 // 事件流：仅掉线事件，每条展示通知动作（邮件/微信各自送达/失败/未启用原因）
 function notifyAction(status, detail, label) {
   if (status === 'sent') return `<span class="ok">${label}✓已发</span>`;

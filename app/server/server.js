@@ -287,10 +287,14 @@ function serveStatic(res, file) {
 // ---------- API ----------
 function maskEmail(v) {
   // 邮箱地址打码：只保留前 2 位 + 域名，如 12***@qq.com
+  // 支持逗号/分号分隔的多个收件人，逐个打码，避免后面的地址明文泄露。
+  const one = a => {
+    const i = a.indexOf('@');
+    if (i <= 0) return a;
+    return a.slice(0, Math.min(2, i)) + '***' + a.slice(i);
+  };
   const s = String(v || '');
-  const i = s.indexOf('@');
-  if (i <= 0) return s;
-  return s.slice(0, Math.min(2, i)) + '***' + s.slice(i);
+  return s.split(/([,;，；]\s*)/).map(part => /^[,;，；]\s*$/.test(part) ? part : one(part.trim())).join('');
 }
 
 function maskSettings() {
@@ -485,6 +489,38 @@ const handleRequest = async (req, res) => {
           'INSERT INTO hosts (name, host, port, ports, interval_s, retries, grp, notify, severity, notify_recovery, maint_enabled, maint_start, maint_end, creator, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         ).run(v.name, v.host, v.port, v.ports, v.interval, v.retries, v.grp, v.notify, v.severity, v.notifyRecovery, v.maintEnabled, v.maintStart, v.maintEnd, userid, Date.now());
         return sendJson(res, 200, { id: r.lastInsertRowid });
+      }
+
+      // 批量导入监控设备：mode=append（追加，跳过同名同 IP）| replace（先清空再导入）
+      if (route === '/hosts/batch' && method === 'POST') {
+        const body = await readBody(req);
+        const list = Array.isArray(body.hosts) ? body.hosts : [];
+        const mode = body.mode === 'replace' ? 'replace' : 'append';
+        const db = getDb();
+        const ins = db.prepare(
+          'INSERT INTO hosts (name, host, port, ports, interval_s, retries, grp, notify, severity, notify_recovery, maint_enabled, maint_start, maint_end, creator, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        const result = { added: 0, skipped: 0, invalid: 0, errors: [] };
+        // node:sqlite 没有 transaction() 包装，用显式 BEGIN/COMMIT/ROLLBACK（与 /restore 一致）
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          if (mode === 'replace') db.prepare('DELETE FROM hosts').run();
+          const seen = new Set(db.prepare('SELECT name, host FROM hosts').all().map(h => h.name + '|' + h.host));
+          for (const item of list) {
+            const v = validateHost(item);
+            if (v.err) { result.invalid++; if (result.errors.length < 10) result.errors.push(v.err); continue; }
+            const key = v.name + '|' + v.host;
+            if (seen.has(key)) { result.skipped++; continue; }
+            ins.run(v.name, v.host, v.port, v.ports, v.interval, v.retries, v.grp, v.notify, v.severity, v.notifyRecovery, v.maintEnabled, v.maintStart, v.maintEnd, userid, Date.now());
+            seen.add(key);
+            result.added++;
+          }
+          db.exec('COMMIT');
+          return sendJson(res, 200, result);
+        } catch (e) {
+          try { db.exec('ROLLBACK'); } catch (_) {}
+          return sendJson(res, 500, { error: String(e.message || e) });
+        }
       }
 
       const hostIdMatch = route.match(/^\/hosts\/(\d+)(\/check)?$/);
