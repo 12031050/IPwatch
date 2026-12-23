@@ -1,4 +1,4 @@
-:root{--bg:#0a0e14;--panel:#111721;--panel2:#161e2b;--line:#232c3b;--txt:#dce3ed;--sub:#8b96a8;--green:#2ecc71;--red:#ff4d5a;--amber:#f5a623;--blue:#02F9CF;}
+:root{--bg:#0a0e14;--panel:#111721;--panel2:#161e2b;--line:#232c3b;--txt:#dce3ed;--sub:#8b96a8;--green:#2ecc71;--red:#ff4d5a;--amber:#f5a623;--blue:#4d9fff;}
 *{margin:0;padding:0;box-sizing:border-box;font-family:"Microsoft YaHei",system-ui,sans-serif;}
 html,body{height:100%;}
 body{background:var(--bg);color:var(--txt);display:flex;overflow:hidden;}
@@ -7,11 +7,11 @@ body{background:var(--bg);color:var(--txt);display:flex;overflow:hidden;}
 /* 侧边导航 */
 .side{width:200px;background:var(--panel);border-right:1px solid var(--line);padding:20px 12px;flex-shrink:0;display:flex;flex-direction:column;}
 .logo{display:flex;align-items:center;gap:10px;padding:6px 10px 24px;}
-.logo b{font-size:22px;letter-spacing:.5px;color:var(--blue);}
+.logo b{font-size:22px;letter-spacing:.5px;color:#02F9CF;}
 .logo small{display:block;font-size:11px;color:var(--sub);letter-spacing:3px;margin-top:2px;font-weight:400;}
 .nav a{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;color:var(--sub);text-decoration:none;font-size:14px;margin-bottom:4px;}
 .nav a.on{background:var(--panel2);color:var(--txt);}
-.nav a.on::before{content:"";width:3px;height:16px;background:var(--blue);border-radius:2px;margin-left:-12px;margin-right:9px;}
+.nav a.on::before{content:"";width:3px;height:16px;background:#02F9CF;border-radius:2px;margin-left:-12px;margin-right:9px;}
 .nav .badge{margin-left:auto;background:var(--red);color:#fff;font-size:11px;padding:1px 7px;border-radius:9px;}
 .side-foot{margin-top:auto;padding:10px;}
 .ver{color:#5b6678;font-size:11.5px;}
@@ -151,7 +151,7 @@ tbody tr:hover{background:#131a27;}
 /* 事件流内的清除按钮靠右 */
 .feed-head .clear-all{margin-left:auto;}
 /* 24 小时时间窗口标签 */
-.tag.window{background:rgba(2,249,207,.12);color:var(--blue);border-color:rgba(2,249,207,.35);}
+.tag.window{background:rgba(77,159,255,.12);color:var(--blue);border-color:rgba(77,159,255,.35);}
 /* 页脚：说明当前窗口与被隐藏的更早事件。右侧栏较窄，两段文字竖排堆叠 */
 .feed-foot{display:flex;flex-direction:column;gap:3px;padding-top:10px;margin-top:2px;border-top:1px solid var(--line);font-size:11.5px;color:var(--sub);flex-shrink:0;line-height:1.5;}
 .feed-foot .ff-right{color:#5b6678;}
