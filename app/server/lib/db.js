@@ -27,6 +27,31 @@ const DEFAULT_SETTINGS = {
   auth_setup_done: '0'      // 是否已完成首次密码初始化
 };
 
+// 历史数据自愈：旧版恢复时只新增 up 记录、不关闭对应的 down 记录，
+// 导致报警记录里历史掉线永远显示「进行中」。按 up.start_at（掉线时刻）匹配并回填
+// down 记录的 ended_at 与 duration_s；当前仍掉线的那条保持 ended_at=0。
+function healFinishedDownRecords() {
+  const db = getDb();
+  const ups = db.prepare("SELECT host_id, start_at, created_at, duration_s FROM records WHERE event='up' ORDER BY id").all();
+  const upd = db.prepare(
+    "UPDATE records SET ended_at=?, duration_s=? WHERE event='down' AND host_id=? AND ended_at=0 AND created_at>=? AND created_at<=?"
+  );
+  for (const u of ups) {
+    if (!u.start_at) continue;
+    upd.run(u.created_at, u.duration_s || 0, u.host_id, u.start_at - 3000, u.created_at);
+  }
+  // 兜底：若某台存在多条未结束的 down（如恢复记录被清除），把较早的按相邻下一条掉线时刻闭合
+  const hosts = db.prepare('SELECT DISTINCT host_id FROM records').all();
+  for (const { host_id } of hosts) {
+    const open = db.prepare("SELECT id, created_at FROM records WHERE event='down' AND host_id=? AND ended_at=0 ORDER BY created_at").all(host_id);
+    for (let i = 0; i < open.length - 1; i++) {
+      const end = open[i + 1].created_at;
+      db.prepare('UPDATE records SET ended_at=?, duration_s=? WHERE id=?')
+        .run(end, Math.max(1, Math.round((end - open[i].created_at) / 1000)), open[i].id);
+    }
+  }
+}
+
 function initDb(dataDir) {
   fs.mkdirSync(dataDir, { recursive: true });
   db = new DatabaseSync(path.join(dataDir, 'ipwatch.db'));
@@ -63,7 +88,8 @@ function initDb(dataDir) {
       event TEXT NOT NULL,            -- down | up | notify_failed
       start_at INTEGER NOT NULL,      -- 掉线发生时间
       created_at INTEGER NOT NULL,    -- 记录写入时间
-      duration_s INTEGER,             -- 掉线持续秒数（恢复记录用）
+      duration_s INTEGER,             -- 掉线持续秒数（恢复记录用；已结束的 down 记录也回填）
+      ended_at INTEGER DEFAULT 0,     -- down 记录的恢复时刻，0=仍在进行中
       mail_status TEXT DEFAULT '',    -- sent | failed | skip
       mail_detail TEXT DEFAULT '',
       wx_status TEXT DEFAULT '',
@@ -116,9 +142,11 @@ function initDb(dataDir) {
   if (!recCols.includes('note')) db.exec("ALTER TABLE records ADD COLUMN note TEXT DEFAULT ''");
   if (!recCols.includes('notify_count')) db.exec("ALTER TABLE records ADD COLUMN notify_count INTEGER NOT NULL DEFAULT 0");
   if (!recCols.includes('last_notify_at')) db.exec("ALTER TABLE records ADD COLUMN last_notify_at INTEGER DEFAULT 0");
+  if (!recCols.includes('ended_at')) db.exec("ALTER TABLE records ADD COLUMN ended_at INTEGER DEFAULT 0");
 
   const ins = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) ins.run(k, v);
+  healFinishedDownRecords();
   cleanupRecords();
   return db;
 }
@@ -209,4 +237,4 @@ function ensureActiveDownRecords() {
   try { return rebuildActiveDownRecords(); } catch (_) { return 0; }
 }
 
-module.exports = { initDb, getDb, getSetting, setSetting, cleanupRecords, rebuildActiveDownRecords, ensureActiveDownRecords, listUsers, findUser, addUser, deleteUser, countUsers };
+module.exports = { initDb, getDb, getSetting, setSetting, cleanupRecords, healFinishedDownRecords, rebuildActiveDownRecords, ensureActiveDownRecords, listUsers, findUser, addUser, deleteUser, countUsers };

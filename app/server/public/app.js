@@ -721,12 +721,13 @@ function renderRecords() {
     const ev = r.event === 'down'
       ? '<span class="lvl down"><i></i>掉线</span>'
       : '<span class="lvl rec"><i></i>恢复</span>';
-    const dur = r.event === 'down' ? '进行中' : '已恢复';
-    // 持续时间：进行中的掉线按开始时间实时计时；恢复记录用实际掉线时长
-    const durSec = r.event === 'down'
+    // 只有 ended_at=0 的 down 记录才是真「进行中」；已恢复的 down 与 up 记录都显示实际时长
+    const ongoing = r.event === 'down' && !(r.ended_at > 0 || r.duration_s != null);
+    const dur = ongoing ? '进行中' : '已恢复';
+    const durSec = ongoing
       ? Math.max(0, Math.floor((Date.now() - (r.start_at || r.created_at)) / 1000))
       : (r.duration_s || 0);
-    const durText = `<span style="color:${r.event === 'down' ? 'var(--amber)' : 'var(--green)'}">${fmtDur(durSec)}</span>`;
+    const durText = `<span style="color:${ongoing ? 'var(--amber)' : 'var(--green)'}">${fmtDur(durSec)}</span>`;
     const resendBtn = r.event === 'down'
       ? `<button type="button" class="op" data-resend="${r.id}" title="用当前通知配置重新发送这条报警">↻ 补发</button>`
       : '<span class="dur">—</span>';
@@ -762,10 +763,11 @@ $('#recFilter').addEventListener('change', loadRecords);
 $('#btnExportCsv').addEventListener('click', () => {
   const rows = [['事件', '级别', '主机', '地址', '开始时间', '状态', '持续时间', '持续秒', '邮件状态', '微信状态', '通知次数', '已处理', '备注']];
   for (const r of state.records) {
-    const sec = r.event === 'down'
+    const ongoing = r.event === 'down' && !(r.ended_at > 0 || r.duration_s != null);
+    const sec = ongoing
       ? Math.max(0, Math.floor((Date.now() - (r.start_at || r.created_at)) / 1000))
       : (r.duration_s || 0);
-    rows.push([r.event, SEV_LABEL[r.severity] || '警告', r.host_name, r.host_addr, fmtTs(r.start_at), r.event === 'down' ? '进行中' : '已恢复', fmtDur(sec), sec, r.mail_status, r.wx_status, r.notify_count || 0, r.acked ? '是' : '否', r.note || '']);
+    rows.push([r.event, SEV_LABEL[r.severity] || '警告', r.host_name, r.host_addr, fmtTs(r.start_at), ongoing ? '进行中' : '已恢复', fmtDur(sec), sec, r.mail_status, r.wx_status, r.notify_count || 0, r.acked ? '是' : '否', r.note || '']);
   }
   const csv = '\ufeff' + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
   const a = document.createElement('a');

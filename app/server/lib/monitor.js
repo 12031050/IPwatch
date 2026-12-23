@@ -301,6 +301,10 @@ class Monitor {
       // 探测成功
       if (h.status === 'down') {
         const duration = Math.max(1, Math.round((now - (h.last_change || now)) / 1000));
+        // 关闭对应的掉线记录：补上结束时刻与真实时长，避免旧掉线永远显示「进行中」
+        db.prepare(
+          "UPDATE records SET ended_at=?, duration_s=? WHERE event='down' AND host_id=? AND ended_at=0 AND created_at>=? AND created_at<=?"
+        ).run(now, duration, h.id, (h.last_change || now) - 3000, now);
         db.prepare('UPDATE hosts SET status = ?, fails = 0, last_change = ?, last_latency = ?, last_check = ? WHERE id = ?')
           .run('up', now, latency, now, h.id);
         const r = db.prepare(

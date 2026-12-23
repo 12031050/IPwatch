@@ -4,7 +4,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { initDb, getDb, getSetting, setSetting, cleanupRecords, rebuildActiveDownRecords, ensureActiveDownRecords, listUsers, findUser, addUser, deleteUser, countUsers } = require('./lib/db');
+const { initDb, getDb, getSetting, setSetting, cleanupRecords, healFinishedDownRecords, rebuildActiveDownRecords, ensureActiveDownRecords, listUsers, findUser, addUser, deleteUser, countUsers } = require('./lib/db');
 const { Monitor, icmpDiagnostics, selfCheckIcmp } = require('./lib/monitor');
 const { sendMail, sendWx } = require('./lib/notify');
 
@@ -790,6 +790,7 @@ const handleRequest = async (req, res) => {
         db.exec("UPDATE sqlite_sequence SET seq = (SELECT MAX(id) FROM hosts) WHERE name = 'hosts';" +
                 "UPDATE sqlite_sequence SET seq = (SELECT MAX(id) FROM records) WHERE name = 'records';" +
                 "UPDATE sqlite_sequence SET seq = (SELECT MAX(id) FROM latency_history) WHERE name = 'latency_history';");
+        healFinishedDownRecords();
         cleanupRecords();
         return sendJson(res, 200, {
           ok: true,
