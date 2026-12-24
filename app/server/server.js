@@ -310,7 +310,7 @@ function maskEmail(v) {
 }
 
 function maskSettings() {
-  const keys = ['check_interval', 'retries', 'keep_days', 'mail_enabled', 'smtp_host', 'smtp_port', 'smtp_secure', 'mail_enabled', 'wx_enabled', 'wx_type', 'wx_key', 'notify_on_recovery', 'repeat_notify_hours', 'latency_threshold_ms', 'loss_threshold_pct'];
+  const keys = ['check_interval', 'retries', 'keep_days', 'mail_enabled', 'smtp_host', 'smtp_port', 'smtp_secure', 'mail_enabled', 'wx_enabled', 'wx_type', 'wx_key', 'notify_on_recovery', 'repeat_notify_hours', 'latency_threshold_ms', 'loss_threshold_pct', 'ipv6_listen'];
   const out = {};
   for (const k of keys) out[k] = getSetting(k) || '';
   // 含邮箱的字段打码显示，前端回传含 *** 的值会被忽略（保留原值）
@@ -736,10 +736,18 @@ const handleRequest = async (req, res) => {
 
       if (route === '/settings' && method === 'POST') {
         const body = await readBody(req);
-        const allowed = ['check_interval', 'retries', 'keep_days', 'mail_enabled', 'smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'mail_from', 'mail_to', 'wx_enabled', 'wx_type', 'wx_key', 'notify_on_recovery', 'repeat_notify_hours', 'latency_threshold_ms', 'loss_threshold_pct'];
+        const allowed = ['check_interval', 'retries', 'keep_days', 'mail_enabled', 'smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'mail_from', 'mail_to', 'wx_enabled', 'wx_type', 'wx_key', 'notify_on_recovery', 'repeat_notify_hours', 'latency_threshold_ms', 'loss_threshold_pct', 'ipv6_listen'];
+        const prevV6 = getSetting('ipv6_listen') === '1';
         for (const k of allowed) {
           // 含 *** 的打码值 = 前端未修改，保留原值
-          if (body[k] !== undefined && !String(body[k]).includes('***')) setSetting(k, body[k]);
+          if (body[k] !== undefined && !String(body[k]).includes('***')) {
+            const val = k === 'ipv6_listen' ? (String(body[k]) === '1' ? '1' : '0') : body[k];
+            setSetting(k, val);
+          }
+        }
+        // IPv6 监听开关变化时热切换端口监听，无需重启应用
+        if (prevV6 !== (getSetting('ipv6_listen') === '1')) {
+          setTimeout(() => { applyPortListeners().catch(e => console.error('[server] port switch error:', e.message)); }, 500).unref();
         }
         // 密码：空字符串表示不修改
         if (typeof body.smtp_pass === 'string' && body.smtp_pass.length > 0) setSetting('smtp_pass', body.smtp_pass);
@@ -838,11 +846,65 @@ const handleRequest = async (req, res) => {
 process.on('SIGTERM', () => { monitor.stop(); process.exit(0); });
 process.on('SIGINT', () => { monitor.stop(); process.exit(0); });
 
+// TCP 端口监听：默认仅绑定 IPv4（0.0.0.0），避免 [::]:5210 双栈监听把服务直接暴露到公网 IPv6。
+// 若确有 IPv6 访问需求，可在「系统设置」显式开启 ipv6_listen（默认 0），
+// 届时会额外以 ipv6Only 方式监听 [::]:PORT，并提示公网暴露风险。
+let portServer6 = null;
+
+function closeServer(s) {
+  return new Promise(resolve => {
+    if (!s || !s.listening) return resolve();
+    let done = false;
+    const finish = () => { if (!done) { done = true; resolve(); } };
+    try { s.close(finish); if (s.closeIdleConnections) s.closeIdleConnections(); } catch (_) { finish(); }
+    // 兜底：若长连接迟迟不释放，强制断开全部连接，确保旧监听真正关闭后再 bind 新监听
+    setTimeout(() => {
+      try { if (s.closeAllConnections) s.closeAllConnections(); } catch (_) {}
+      finish();
+    }, 600);
+  });
+}
+
+// IPv4 监听始终固定为 0.0.0.0，热切换时完全不动它，避免重复 bind 同一地址。
+function startPortListeners() {
+  const v4 = http.createServer(handleRequest);
+  v4.on('error', e => {
+    console.error(`[server] IPv4 listen error: ${e.message}`);
+    if (e.code === 'EADDRINUSE') console.error(`[server] port ${PORT} is occupied; stop the conflicting process or change service_port.`);
+    process.exit(1);
+  });
+  v4.listen(PORT, '0.0.0.0', () => {
+    console.log(`IPwatch fallback port listening on 0.0.0.0:${PORT}${GATEWAY_PREFIX}`);
+  });
+}
+
+// IPv6 为可选叠加监听，默认关闭；按需启停，不影响 IPv4 与 Unix Socket 网关。
+async function applyPortListeners() {
+  const wantV6 = getSetting('ipv6_listen') === '1';
+  const old = portServer6;
+  portServer6 = null;
+  await closeServer(old);
+  if (!wantV6) {
+    console.log('IPwatch IPv6 port listener disabled');
+    return;
+  }
+  const v6 = http.createServer(handleRequest);
+  v6.on('error', e => console.error(`[server] IPv6 listen error: ${e.message}`));
+  portServer6 = v6;
+  await new Promise(resolve => {
+    v6.once('error', resolve);
+    v6.listen(PORT, '::', { ipv6Only: true }, () => {
+      console.log(`IPwatch IPv6 port listening on [::]:${PORT}${GATEWAY_PREFIX}`);
+      resolve();
+    });
+  });
+}
+
 // 同时提供两个入口，互为兜底：
 // ① Unix Socket —— 统一网关转发（/app/ipwatch）。同域路径，反向代理/内网穿透能正确转发，
 //    远程访问不会出现 iframe 加载内网地址失败导致的灰屏。
 // ② TCP 端口 —— 保留直连能力（http://<nas-ip>:5210/app/ipwatch），
-//    供网关异常时排查、或用户用 IP+端口直接访问。
+//    供网关异常时排查、或用户用 IP+端口直接访问；默认仅 IPv4，公网 IPv6 需手动开启。
 // 两个入口必须用不同的 http.Server 实例（同一实例 listen 两次会抛
 // ERR_SERVER_ALREADY_LISTEN），但共用 handleRequest 路由逻辑。
 if (SOCKET_PATH) {
@@ -854,15 +916,6 @@ if (SOCKET_PATH) {
   });
   // 网关转发进程可能属不同用户，放开 socket 权限
   setInterval(() => { try { fs.chmodSync(SOCKET_PATH, 0o666); } catch (_) {} }, 3000).unref();
-
-  const portServer = http.createServer(handleRequest);
-  portServer.listen(PORT, () => {
-    console.log(`IPwatch fallback port listening on ${PORT}${GATEWAY_PREFIX}`);
-  });
-} else {
-  const server = http.createServer(handleRequest);
-  server.listen(PORT, () => {
-    console.log(`IPwatch server running at http://localhost:${PORT}${GATEWAY_PREFIX}`);
-    console.log(`data dir: ${DATA_DIR}`);
-  });
 }
+startPortListeners();
+applyPortListeners().catch(e => console.error('[server] IPv6 switch failed:', e.message));

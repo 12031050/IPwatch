@@ -12,6 +12,7 @@ const DEFAULT_SETTINGS = {
   keep_days: '90',          // 报警记录保留天数
   latency_threshold_ms: '0', // 全局延迟上限（ms），0=关闭
   loss_threshold_pct: '0',  // 全局丢包率上限（%），0=关闭
+  ipv6_listen: '0',         // 是否额外监听 IPv6 5210 端口，0=关闭（默认不暴露公网 IPv6）
   mail_enabled: '0',
   smtp_host: '',
   smtp_port: '465',
