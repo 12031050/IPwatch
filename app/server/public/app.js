@@ -23,19 +23,19 @@ const state = {
 
 // 读取系统设置里的全局探测参数，作为「添加 IP」的新设备默认值。
 // 只影响新增设备，不动已存在设备各自的间隔/判定值。
-// 惰性加载 + 缓存：首次打开添加弹窗时拉一次，之后复用；失败则回退到 30/3。
+// 惰性加载 + 缓存：首次打开添加弹窗时拉一次，之后复用；失败则回退到 60/3。
 async function ensureDefaults() {
   if (state.defaults) return state.defaults;
   try {
     const s = await api('/settings');
     state.defaults = {
-      interval: Math.min(Math.max(+s.check_interval || 30, 10), 3600),
+      interval: Math.min(Math.max(+s.check_interval || 60, 30), 3600),
       retries: Math.min(Math.max(+s.retries || 3, 1), 10),
       latency: Math.min(Math.max(+s.latency_threshold_ms || 0, 0), 60000),
       loss: Math.min(Math.max(+s.loss_threshold_pct || 0, 0), 100)
     };
   } catch (_) {
-    state.defaults = { interval: 30, retries: 3, latency: 0, loss: 0 };
+    state.defaults = { interval: 60, retries: 3, latency: 0, loss: 0 };
   }
   return state.defaults;
 }
@@ -568,7 +568,7 @@ $('#btnImportHosts').addEventListener('click', async () => {
         severity: SEV_REV[get('severity')] || 'warning',
         notify: NOTIFY_REV[get('notify')] || 'default',
         notify_recovery: get('notify_recovery') === '不发送' ? 0 : get('notify_recovery') === '发送' ? 1 : -1,
-        interval_s: get('interval_s') || 30,
+        interval_s: Math.min(Math.max(+get('interval_s') || 60, 30), 3600),
         retries: get('retries') || 3,
         max_latency: parseThreshold(get('max_latency')),
         max_loss: parseThreshold(get('max_loss')),
@@ -664,7 +664,7 @@ function openHostModal(h) {
   } else {
     // 新增设备：默认值取自系统设置的全局探测参数（惰性加载）。
     // 先用内置兜底立即填上，异步拿到真实全局值后再覆盖；用户若已手动改过则不覆盖。
-    $('#mInterval').value = 30;
+    $('#mInterval').value = 60;
     $('#mRetries').value = 3;
     const token = state.editingId; // 新增时为 null，用于识别弹窗是否仍停留在本次新增
     ensureDefaults().then(d => {
@@ -691,7 +691,7 @@ $('#mSave').addEventListener('click', async () => {
   const body = JSON.stringify({
     name: $('#mName').value, host: $('#mHost').value,
     port: ps.port, ports: ps.ports,
-    interval_s: +$('#mInterval').value, retries: +$('#mRetries').value,
+    interval_s: Math.min(Math.max(+$('#mInterval').value || 60, 30), 3600), retries: +$('#mRetries').value,
     grp: $('#mGroup').value.trim(), notify: $('#mNotify').value,
     severity: $('#mSeverity').value, notify_recovery: +$('#mNotifyRecovery').value,
     max_latency: +$('#mMaxLatency').value, max_loss: +$('#mMaxLoss').value,
@@ -975,7 +975,7 @@ async function loadSettings() {
 
 function collectProbe() {
   return JSON.stringify({
-    check_interval: +$('#setInterval').value,
+    check_interval: Math.min(Math.max(+$('#setInterval').value || 60, 30), 3600),
     retries: +$('#setRetries').value,
     keep_days: +$('#setKeepDays').value,
     latency_threshold_ms: +$('#setLatencyMs').value,

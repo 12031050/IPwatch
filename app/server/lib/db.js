@@ -7,7 +7,7 @@ const { DatabaseSync } = require('node:sqlite');
 let db = null;
 
 const DEFAULT_SETTINGS = {
-  check_interval: '30',     // 探测间隔（秒）
+  check_interval: '60',     // 探测间隔（秒）
   retries: '3',             // 连续失败多少次判定掉线
   keep_days: '90',          // 报警记录保留天数
   latency_threshold_ms: '0', // 全局延迟上限（ms），0=关闭
@@ -65,7 +65,7 @@ function initDb(dataDir) {
       name TEXT NOT NULL,
       host TEXT NOT NULL,
       port INTEGER NOT NULL,
-      interval_s INTEGER NOT NULL DEFAULT 30,
+      interval_s INTEGER NOT NULL DEFAULT 60,
       retries INTEGER NOT NULL DEFAULT 3,
       grp TEXT NOT NULL DEFAULT '',
       notify TEXT NOT NULL DEFAULT 'default',

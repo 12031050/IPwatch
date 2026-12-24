@@ -271,7 +271,7 @@ class Monitor {
 
   defaults() {
     return {
-      interval: Math.max(10, parseInt(getSetting('check_interval') || '30', 10) || 30),
+      interval: Math.max(30, parseInt(getSetting('check_interval') || '60', 10) || 60),
       retries: Math.max(1, parseInt(getSetting('retries') || '3', 10) || 3)
     };
   }
@@ -306,7 +306,7 @@ class Monitor {
         let st = this.state.get(h.id);
         if (!st) { st = { nextCheck: 0, probing: false }; this.state.set(h.id, st); }
         if (st.probing) continue;
-        const interval = Math.max(10, h.interval_s || def.interval) * 1000;
+        const interval = Math.max(30, h.interval_s || def.interval) * 1000;
         if (now < st.nextCheck) continue;
         st.nextCheck = now + interval;
         st.probing = true;

@@ -362,7 +362,7 @@ function validateHost(body) {
     .filter((n, i, a) => a.indexOf(n) === i)
     .slice(0, 8)
     .join(',');
-  const interval = parseInt(body.interval_s, 10) || 30;
+  const interval = Math.min(Math.max(parseInt(body.interval_s, 10) || 60, 30), 3600);
   const retries = parseInt(body.retries, 10) || 3;
   const grp = String(body.grp || '').trim().slice(0, 32);
   const notify = ['default', 'mail', 'wx', 'both', 'none'].includes(body.notify) ? body.notify : 'default';
@@ -385,7 +385,7 @@ function validateHost(body) {
   // 端口可留空（0）：只用 Ping + ARP 判定在线，不依赖任何 TCP 端口
   if (!(port >= 0 && port <= 65535)) return { err: '端口留空或填 1-65535' };
   return {
-    name, host, port, ports, interval: Math.min(Math.max(interval, 10), 3600),
+    name, host, port, ports, interval: Math.min(Math.max(interval, 30), 3600),
     retries: Math.min(Math.max(retries, 1), 10), grp, notify,
     severity, notifyRecovery, maintEnabled, maintStart, maintEnd, maxLatency, maxLoss
   };
@@ -741,7 +741,8 @@ const handleRequest = async (req, res) => {
         for (const k of allowed) {
           // 含 *** 的打码值 = 前端未修改，保留原值
           if (body[k] !== undefined && !String(body[k]).includes('***')) {
-            const val = k === 'ipv6_listen' ? (String(body[k]) === '1' ? '1' : '0') : body[k];
+            let val = k === 'ipv6_listen' ? (String(body[k]) === '1' ? '1' : '0') : body[k];
+            if (k === 'check_interval') val = String(Math.min(Math.max(parseInt(val, 10) || 60, 30), 3600));
             setSetting(k, val);
           }
         }
