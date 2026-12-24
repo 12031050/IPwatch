@@ -224,6 +224,8 @@ tr.hl{background:rgba(255,77,90,.05);}
 .hint{font-size:12px;color:#5b6678;line-height:1.6;margin-bottom:10px;}
 .panel .hint a{color:var(--blue);text-decoration:none;}
 .panel .hint a:hover{text-decoration:underline;}
+/* 关于面板简介与运行环境两段说明紧邻显示，消除 .hint 默认下边距造成的额外空隙 */
+#aboutDesc{margin-bottom:0;}
 .test-result{font-size:12.5px;margin-top:10px;line-height:1.6;}
 .test-result .ok{color:var(--green)} .test-result .fail{color:var(--red)}
 /* 开关：需高于 .panel label / .panel input 的特异性，否则 display:block 会压成圆点 */

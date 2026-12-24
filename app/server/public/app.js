@@ -972,6 +972,7 @@ async function loadSettings() {
       const st = await api('/status');
       const lanUrl = st.lanUrl || '';
       $('#runtimeInfo').innerHTML = `运行环境：Node ${esc(st.node)} · 已运行 ${fmtDur(st.uptime)}<br>数据目录：${esc(st.dataDir)}`
+        + `<br>开发者：梦非常浪漫`
         + `<br>开源下载地址：<a href="https://12031050.github.io/IPwatch/" target="_blank" rel="noopener">https://12031050.github.io/IPwatch/</a>`
         + `<br>内网直接访问：${lanUrl ? `<a href="${esc(lanUrl)}" target="_blank" rel="noopener">${esc(lanUrl)}</a>` : '未获取到本机局域网地址'}`;
       // ICMP 探测诊断：权限受限时明确告知用户「跨网段需填端口」，避免误以为设备掉线
