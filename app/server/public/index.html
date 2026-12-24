@@ -40,7 +40,10 @@
           <span class="tb-info" id="downToolInfo">共 0 台掉线</span>
         </div>
         <div class="tbl-scroll" id="downScroll">
-          <table>
+          <table id="downTable">
+            <colgroup>
+              <col style="width:15%"><col style="width:17%"><col style="width:19%"><col style="width:28%"><col style="width:21%">
+            </colgroup>
             <thead><tr><th>状态</th><th>名称</th><th>IP / 端口</th><th>分组</th><th>掉线于</th></tr></thead>
             <tbody id="downTbody"></tbody>
           </table>

@@ -117,6 +117,7 @@ tr:last-child td{border-bottom:none;}
 tbody tr:hover{background:#131a27;}
 /* 表格宽度铺满容器；设备管理列较多，超宽时横向滚动而非压缩列宽 */
 .tbl-scroll table{width:100%;}
+#downTable{table-layout:fixed;}
 #hostScroll{overflow-x:auto;}
 #hostScroll table{width:100%;min-width:1272px;}
 /* 状态列：徽标 + 最近变化小字同一水平行 */
