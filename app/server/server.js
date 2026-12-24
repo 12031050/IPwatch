@@ -2,6 +2,7 @@
 // IPwatch server —— fnOS 统一网关模式（Unix Socket）+ 本地开发模式（PORT）
 const http = require('http');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { initDb, getDb, getSetting, setSetting, cleanupRecords, healFinishedDownRecords, rebuildActiveDownRecords, ensureActiveDownRecords, listUsers, findUser, addUser, deleteUser, countUsers } = require('./lib/db');
@@ -13,6 +14,25 @@ const SOCKET_PATH = process.env.SOCKET_PATH || '';
 const GATEWAY_PREFIX = process.env.GATEWAY_PREFIX || '/app/ipwatch';
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const PUBLIC_DIR = path.join(__dirname, 'public');
+
+// 取本机局域网 IPv4，供「关于」面板显示内网直连地址（动态取自本机网卡，不硬编码 IP）。
+// 跳过回环与常见虚拟网卡，优先 192.168 / 10 / 172.16-31 私有网段。
+function lanAddress() {
+  const ifs = os.networkInterfaces() || {};
+  const candidates = [];
+  for (const [name, list] of Object.entries(ifs)) {
+    if (/^(lo|docker|br-|veth|virbr|tun|tap|tailscale|wg|zt)/i.test(name)) continue;
+    for (const it of list || []) {
+      if (it.family !== 'IPv4' || it.internal) continue;
+      const a = it.address;
+      const pri = /^192\.168\./.test(a) ? 3
+        : (/^10\./.test(a) || /^172\.(1[6-9]|2\d|3[01])\./.test(a)) ? 2 : 1;
+      candidates.push({ address: a, pri });
+    }
+  }
+  candidates.sort((x, y) => y.pri - x.pri);
+  return candidates.length ? candidates[0].address : '';
+}
 
 // 从 manifest 读取版本号，避免多处硬编码导致与应用实际版本不一致。
 function readManifestVersion() {
@@ -490,6 +510,8 @@ const handleRequest = async (req, res) => {
           uptime: Math.round(process.uptime()),
           // 只返回数据目录的末级名称，不暴露完整服务器路径
           dataDir: path.basename(DATA_DIR) || DATA_DIR,
+          // 内网直连地址，动态取自本机局域网 IPv4 + 服务端口
+          lanUrl: (() => { const ip = lanAddress(); return ip ? `http://${ip}:${PORT}/` : ''; })(),
           // ICMP 探测诊断：权限受限时前端提示「跨网段需填端口」，而不是让用户误以为设备掉线
           icmp: icmpDiagnostics(),
           user: userid

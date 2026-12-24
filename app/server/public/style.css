@@ -222,6 +222,8 @@ tr.hl{background:rgba(255,77,90,.05);}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
 .panel-foot{display:flex;gap:10px;margin-top:6px;}
 .hint{font-size:12px;color:#5b6678;line-height:1.6;margin-bottom:10px;}
+.panel .hint a{color:var(--blue);text-decoration:none;}
+.panel .hint a:hover{text-decoration:underline;}
 .test-result{font-size:12.5px;margin-top:10px;line-height:1.6;}
 .test-result .ok{color:var(--green)} .test-result .fail{color:var(--red)}
 /* 开关：需高于 .panel label / .panel input 的特异性，否则 display:block 会压成圆点 */
