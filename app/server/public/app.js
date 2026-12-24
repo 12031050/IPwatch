@@ -1038,7 +1038,7 @@ $('#btnSavePolicy').addEventListener('click', async () => {
 function updateIpv6State(on) {
   const st = $('#ipv6State');
   if (!st) return;
-  st.textContent = on ? '[::]:5210 · 当前：已开启（注意公网风险）' : '[::]:5210 · 当前：已关闭';
+  st.textContent = on ? '当前：已开启（注意公网风险）' : '当前：已关闭';
   st.className = 'switch-state' + (on ? ' on' : '');
 }
 $('#setIpv6Listen').addEventListener('change', e => updateIpv6State(e.target.checked));
