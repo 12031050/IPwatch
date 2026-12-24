@@ -234,6 +234,16 @@ tr.hl{background:rgba(255,77,90,.05);}
 .panel .switch input:checked + .slider::before{transform:translateX(20px);background:#fff;}
 .switch-state{font-size:12.5px;color:var(--sub);margin:0 0 12px 56px;line-height:1.6;}
 .switch-state.on{color:var(--red);font-weight:600;}
+/* 探测参数：五项横排，按钮左对齐 */
+.probe-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;margin-bottom:14px;}
+.probe-item{min-width:0;}
+.probe-item .probe-label{display:block;font-size:13px;color:var(--sub);margin-bottom:7px;line-height:1.45;}
+.probe-item input{display:block;width:100%;margin:0;background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:8px;padding:9px 12px;font-size:13.5px;outline:none;}
+.probe-item input:focus{border-color:var(--blue);}
+.probe-note{font-size:12px;color:#5b6678;line-height:1.6;margin-bottom:14px;}
+.probe-foot{display:flex;justify-content:flex-start;}
+@media(max-width:1100px){.probe-grid{grid-template-columns:repeat(3,minmax(0,1fr));}}
+@media(max-width:760px){.probe-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
 
 /* 弹窗 */
 .modal-mask{position:fixed;inset:0;background:rgba(4,7,12,.72);display:flex;align-items:center;justify-content:center;z-index:100;}

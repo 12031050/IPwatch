@@ -227,14 +227,17 @@
           </div>
         </div>
       </div>
-      <div class="panel">
+      <div class="panel wide">
         <h3>⏱ 探测参数</h3>
-        <label>探测间隔（秒，10-3600）<input type="number" id="setInterval" min="10" max="3600"></label>
-        <label>连续失败次数判定掉线（1-10）<input type="number" id="setRetries" min="1" max="10"></label>
-        <label>报警记录保留天数<input type="number" id="setKeepDays" min="1" max="3650"></label>
-        <label>延迟上限（ms，0=关闭）<input type="number" id="setLatencyMs" min="0" max="60000"><span class="hint" style="margin-top:4px">在线但连续多次延迟超限即判「质量劣化」，0=只判掉线</span></label>
-        <label>丢包率上限（%，0=关闭）<input type="number" id="setLossPct" min="0" max="100"><span class="hint" style="margin-top:4px">最近 10 次探测失败占比超限即判「质量劣化」，0=关闭</span></label>
-        <div class="panel-foot"><button class="btn" id="btnSaveProbe">保存探测参数</button></div>
+        <div class="probe-grid">
+          <div class="probe-item"><span class="probe-label">探测间隔（秒，10-3600）</span><input type="number" id="setInterval" min="10" max="3600"></div>
+          <div class="probe-item"><span class="probe-label">连续失败次数判定掉线（1-10）</span><input type="number" id="setRetries" min="1" max="10"></div>
+          <div class="probe-item"><span class="probe-label">报警记录保留天数</span><input type="number" id="setKeepDays" min="1" max="3650"></div>
+          <div class="probe-item"><span class="probe-label">延迟上限（ms，0=关闭）</span><input type="number" id="setLatencyMs" min="0" max="60000"></div>
+          <div class="probe-item"><span class="probe-label">丢包率上限（%，0=关闭）</span><input type="number" id="setLossPct" min="0" max="100"></div>
+        </div>
+        <div class="probe-note">在线但连续多次延迟超限即判「质量劣化」，0=只判掉线；最近 10 次探测失败占比超限即判「质量劣化」，0=关闭。</div>
+        <div class="probe-foot"><button class="btn" id="btnSaveProbe">保存探测参数</button></div>
       </div>
       <div class="panel">
         <h3>🔁 系统备份 / 还原</h3>
