@@ -930,6 +930,7 @@ async function loadSettings() {
     $('#setRepeatHours').value = s.repeat_notify_hours != null ? s.repeat_notify_hours : '0';
     $('#setNotifyRecovery').value = s.notify_on_recovery === '0' ? '0' : '1';
     $('#setIpv6Listen').checked = s.ipv6_listen === '1';
+    updateIpv6State(s.ipv6_listen === '1');
     $('#setAccessPwd').value = '';
     $('#setAccessPwd').placeholder = s.access_password_set ? '已设置，留空表示不修改' : '设置后打开页面需解锁';
     $('#accessResult').innerHTML = s.access_password_set || s.user_count > 0
@@ -1034,11 +1035,19 @@ $('#btnSavePolicy').addEventListener('click', async () => {
     toast('告警策略已保存');
   } catch (e) { el.innerHTML = `<span class="fail">保存失败：${esc(e.message)}</span>`; }
 });
+function updateIpv6State(on) {
+  const st = $('#ipv6State');
+  if (!st) return;
+  st.textContent = on ? '（当前：已开启，注意公网风险）' : '（当前：已关闭）';
+  st.className = 'switch-state' + (on ? ' on' : '');
+}
+$('#setIpv6Listen').addEventListener('change', e => updateIpv6State(e.target.checked));
 $('#btnSaveListen').addEventListener('click', async () => {
   const el = $('#listenResult');
   try {
     const on = $('#setIpv6Listen').checked;
     await api('/settings', { method: 'POST', body: JSON.stringify({ ipv6_listen: on ? '1' : '0' }) });
+    updateIpv6State(on);
     el.innerHTML = on
       ? '<span class="ok">✓ 已开启 IPv6 监听，请确认防火墙已限制公网访问</span>'
       : '<span class="ok">✓ 已关闭 IPv6 监听，仅监听 IPv4</span>';

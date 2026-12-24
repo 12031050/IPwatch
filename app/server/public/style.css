@@ -224,13 +224,16 @@ tr.hl{background:rgba(255,77,90,.05);}
 .hint{font-size:12px;color:#5b6678;line-height:1.6;margin-bottom:10px;}
 .test-result{font-size:12.5px;margin-top:10px;line-height:1.6;}
 .test-result .ok{color:var(--green)} .test-result .fail{color:var(--red)}
-.switch-row{display:flex;align-items:center;gap:10px;margin-bottom:14px;font-size:13.5px;}
-.switch{position:relative;width:40px;height:22px;flex-shrink:0;}
-.switch input{opacity:0;width:0;height:0;}
-.slider{position:absolute;inset:0;background:#2a3547;border-radius:22px;transition:.2s;cursor:pointer;}
-.slider::before{content:"";position:absolute;width:16px;height:16px;border-radius:50%;background:#8b96a8;top:3px;left:3px;transition:.2s;}
-.switch input:checked + .slider{background:var(--green);}
-.switch input:checked + .slider::before{transform:translateX(18px);background:#fff;}
+/* 开关：需高于 .panel label / .panel input 的特异性，否则 display:block 会压成圆点 */
+.panel .switch-row{display:flex;align-items:center;gap:10px;margin-bottom:14px;font-size:13.5px;color:var(--txt);}
+.panel .switch{display:inline-block;position:relative;width:46px;height:26px;flex-shrink:0;margin-top:0;}
+.panel .switch input{display:block;opacity:0;width:0;height:0;margin:0;padding:0;border:0;}
+.panel .slider{position:absolute;inset:0;background:#2a3547;border:1px solid #52637c;border-radius:26px;transition:.2s;cursor:pointer;}
+.panel .slider::before{content:"";position:absolute;width:20px;height:20px;border-radius:50%;background:#c8d2e0;top:2px;left:2px;transition:.2s;}
+.panel .switch input:checked + .slider{background:var(--green);border-color:var(--green);}
+.panel .switch input:checked + .slider::before{transform:translateX(20px);background:#fff;}
+.switch-state{font-size:12.5px;color:var(--sub);margin-left:2px;}
+.switch-state.on{color:var(--red);font-weight:600;}
 
 /* 弹窗 */
 .modal-mask{position:fixed;inset:0;background:rgba(4,7,12,.72);display:flex;align-items:center;justify-content:center;z-index:100;}

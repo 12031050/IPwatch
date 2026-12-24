@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>IPwatch</title>
-<link rel="stylesheet" href="/app/ipwatch/style.css?v=924">
+<link rel="stylesheet" href="/app/ipwatch/style.css?v=925">
 </head>
 <body>
 <aside class="side">
@@ -249,7 +249,7 @@
       <div class="panel">
         <h3>🌐 网络监听安全</h3>
         <div class="hint">默认仅监听 IPv4 端口（0.0.0.0:5210），不监听公网 IPv6，避免服务直接暴露到外网。统一网关访问 /app/ipwatch 不依赖此端口。</div>
-        <label class="switch-row"><span class="switch"><input type="checkbox" id="setIpv6Listen"><span class="slider"></span></span>允许 IPv6 端口监听（[::]:5210）</label>
+        <label class="switch-row"><span class="switch"><input type="checkbox" id="setIpv6Listen"><span class="slider"></span></span>允许 IPv6 端口监听（[::]:5210）<span class="switch-state" id="ipv6State">（当前：已关闭）</span></label>
         <div class="hint warn-box" style="margin-bottom:10px"><b>风险提示：</b>开启后若 NAS 有公网 IPv6 地址，5210 端口可能被公网直接访问。请务必先确认防火墙已限制来源，并设置访问密码或用户账户；不确定时请保持关闭。</div>
         <div class="panel-foot"><button class="btn" id="btnSaveListen">保存监听设置</button></div>
         <div class="test-result" id="listenResult"></div>
