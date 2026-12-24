@@ -473,6 +473,7 @@ function renderDownList() {
     <td><span class="st down"><i></i>掉线</span></td>
     <td>${esc(h.name)}</td>
     <td style="font-family:Consolas,monospace">${esc(h.host)}${h.port ? ':' + h.port : ''}</td>
+    <td>${h.grp ? `<span class="tag">${esc(h.grp)}</span>` : '<span class="dur">—</span>'}</td>
     <td class="dur">${fmtTs(h.last_change)}</td>
   </tr>`).join('');
   $('#downEmpty').style.display = downs.length ? 'none' : 'block';
