@@ -7,7 +7,7 @@ body{background:var(--bg);color:var(--txt);display:flex;overflow:hidden;}
 /* 侧边导航 */
 .side{width:200px;background:var(--panel);border-right:1px solid var(--line);padding:20px 12px;flex-shrink:0;display:flex;flex-direction:column;}
 .logo{display:flex;align-items:center;gap:10px;padding:6px 10px 24px;}
-.logo b{font-size:22px;letter-spacing:.5px;color:#02F9CF;}
+.logo b{font-size:25px;letter-spacing:.5px;color:#02F9CF;}
 .logo small{display:block;font-size:11px;color:var(--sub);letter-spacing:3px;margin-top:2px;font-weight:400;}
 .nav a{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;color:var(--sub);text-decoration:none;font-size:14px;margin-bottom:4px;}
 .nav a.on{background:var(--panel2);color:var(--txt);}
