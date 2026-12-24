@@ -1178,7 +1178,7 @@ async function loadChart() {
   const hours = $('#chartHours').value;
   try {
     const d = await api(`/hosts/${chartHostId}/latency?hours=${hours}`);
-    const latTxt = v => v == null ? '—' : `${v < 1 ? '<1' : v} ms`;
+    const latTxt = v => v == null ? '—' : `${v < 1 ? '<1' : Number(v).toFixed(1)} ms`;
     $('#chartStats').innerHTML = `
       <div>采样点<b>${d.total}</b></div>
       <div>丢包率<span class="loss"><b>${d.lossRate}%</b></span></div>
@@ -1190,10 +1190,10 @@ async function loadChart() {
 }
 function drawChart(points, hours) {
   const svg = $('#chartSvg');
-  const W = 680, H = 260, padL = 38, padR = 10, padT = 14, padB = 24;
+  const W = 1040, H = 360, padL = 52, padR = 16, padT = 16, padB = 30;
   const iw = W - padL - padR, ih = H - padT - padB;
   if (!points.length) {
-    svg.innerHTML = '<text x="340" y="130" fill="#5b6678" font-size="14" text-anchor="middle">该时间段内暂无探测数据</text>';
+    svg.innerHTML = '<text x="520" y="180" fill="#5b6678" font-size="16" text-anchor="middle">该时间段内暂无探测数据</text>';
     return;
   }
   const times = points.map(p => p.ts);
@@ -1208,12 +1208,12 @@ function drawChart(points, hours) {
     const gy = padT + ih * i / 4;
     const val = Math.round(maxLat * (1 - i / 4));
     parts.push(`<line x1="${padL}" y1="${gy}" x2="${W - padR}" y2="${gy}" stroke="#2a3547" stroke-width="1"/>`);
-    parts.push(`<text x="${padL - 6}" y="${gy + 4}" fill="#5b6678" font-size="10" text-anchor="end">${val}</text>`);
+    parts.push(`<text x="${padL - 8}" y="${gy + 4}" fill="#5b6678" font-size="12" text-anchor="end">${val}</text>`);
   }
-  // X 轴时间标签（首尾）
-  const fmtAxis = ts => { const d = new Date(ts); return `${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; };
-  parts.push(`<text x="${padL}" y="${H - 6}" fill="#5b6678" font-size="10">${fmtAxis(tMin)}</text>`);
-  parts.push(`<text x="${W - padR}" y="${H - 6}" fill="#5b6678" font-size="10" text-anchor="end">${fmtAxis(tMax)}</text>`);
+  // X 轴时间标签（首尾，精确到秒便于看 1 小时曲线）
+  const fmtAxis = ts => { const d = new Date(ts); return `${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}:${String(d.getSeconds()).padStart(2,'0')}`; };
+  parts.push(`<text x="${padL}" y="${H - 8}" fill="#5b6678" font-size="12">${fmtAxis(tMin)}</text>`);
+  parts.push(`<text x="${W - padR}" y="${H - 8}" fill="#5b6678" font-size="12" text-anchor="end">${fmtAxis(tMax)}</text>`);
   // 掉线点（红色竖线标记）
   for (const p of points) {
     if (!p.ok) {
@@ -1223,15 +1223,15 @@ function drawChart(points, hours) {
   // 延迟阈值虚线（启用时）
   if (chartThreshold > 0) {
     const ty = y(chartThreshold);
-    parts.push(`<line x1="${padL}" y1="${ty.toFixed(1)}" x2="${W - padR}" y2="${ty.toFixed(1)}" stroke="#f5a623" stroke-width="1" stroke-dasharray="5 4"/>`);
-    parts.push(`<text x="${W - padR - 4}" y="${(ty - 4).toFixed(1)}" fill="#f5a623" font-size="10" text-anchor="end">阈值 ${chartThreshold}ms</text>`);
+    parts.push(`<line x1="${padL}" y1="${ty.toFixed(1)}" x2="${W - padR}" y2="${ty.toFixed(1)}" stroke="#f5a623" stroke-width="1.2" stroke-dasharray="6 4"/>`);
+    parts.push(`<text x="${W - padR - 4}" y="${(ty - 6).toFixed(1)}" fill="#f5a623" font-size="12" text-anchor="end">阈值 ${chartThreshold}ms</text>`);
   }
   // 延迟折线
   const line = points.filter(p => p.ok && p.latency != null).map((p, i) => `${i ? 'L' : 'M'}${x(p.ts).toFixed(1)},${y(p.latency).toFixed(1)}`).join(' ');
-  if (line) parts.push(`<path d="${line}" fill="none" stroke="#3498db" stroke-width="2" stroke-linejoin="round"/>`);
+  if (line) parts.push(`<path d="${line}" fill="none" stroke="#3498db" stroke-width="2.2" stroke-linejoin="round"/>`);
   // 在线点
   for (const p of points) {
-    if (p.ok && p.latency != null) parts.push(`<circle cx="${x(p.ts).toFixed(1)}" cy="${y(p.latency).toFixed(1)}" r="1.8" fill="#5dade2"/>`);
+    if (p.ok && p.latency != null) parts.push(`<circle cx="${x(p.ts).toFixed(1)}" cy="${y(p.latency).toFixed(1)}" r="2.2" fill="#5dade2"/>`);
   }
   svg.innerHTML = parts.join('');
 }
