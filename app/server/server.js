@@ -63,9 +63,10 @@ function buildDownMessage(rec, host, mode, count) {
   const sevTag = `【${sevText(sev)}】`;
   const ts = new Date().toLocaleString('zh-CN');
   const downAt = new Date(rec.start_at || rec.created_at).toLocaleString('zh-CN');
+  const isQuality = rec.event === 'degraded';
   const prefix = mode === 'repeat' ? `【IPwatch 重复提醒 第${count || 2}次】`
-    : mode === 'resend' ? '【IPwatch 补发】' : '【IPwatch 掉线】';
-  const title = `${prefix}${sevTag}${rec.host_name} 掉线提醒`;
+    : mode === 'resend' ? '【IPwatch 补发】' : (isQuality ? '【IPwatch 质量劣化】' : '【IPwatch 掉线】');
+  const title = `${prefix}${sevTag}${rec.host_name} ${isQuality ? '质量劣化提醒' : '掉线提醒'}`;
   const modeLine = mode === 'repeat' ? `\n提醒次数：第 ${count || 2} 次（设备仍掉线）`
     : mode === 'resend' ? '\n\n—— 此条为手动补发的历史报警 ——' : '';
   const addr = rec.host_addr || (host ? (host.port ? `${host.host}:${host.port}` : host.host) : '');
@@ -135,7 +136,7 @@ async function onMonitorEvent(host, event, extra) {
   let wantWx = n === 'default' ? wxEnabled : (n === 'wx' || n === 'both');
 
   // ① 恢复通知开关：全局 + 每台设备（-1 跟随全局 / 1 发 / 0 不发）
-  if (event === 'up') {
+  if (event === 'up' || event === 'recovered') {
     let recovery = host.notify_recovery == null ? -1 : Number(host.notify_recovery);
     const globalRecovery = getSetting('notify_on_recovery') !== '0';
     const sendRecovery = recovery === -1 ? globalRecovery : recovery === 1;
@@ -143,7 +144,7 @@ async function onMonitorEvent(host, event, extra) {
   }
 
   // ② 维护窗口静默：在窗口内仍记录状态/报警，但不发通知
-  const maintSilent = event === 'down' && inMaintenance(host);
+  const maintSilent = (event === 'down' || event === 'degraded') && inMaintenance(host);
   if (maintSilent) { wantMail = false; wantWx = false; }
 
   const cfg = notifyConfig();
@@ -151,22 +152,33 @@ async function onMonitorEvent(host, event, extra) {
   const sevTag = `【${sevText(sev)}】`;
 
   let title, text;
+  const addrLabel = host.port ? `${host.host}:${host.port}` : host.host;
   if (event === 'down') {
     title = `【IPwatch 掉线】${sevTag}${host.name}`;
-    text = `告警级别：${sevText(sev)}\n主机：${host.name}（${host.port ? `${host.host}:${host.port}` : host.host}）\n状态：探测失败，连续 ${host.fails || '?'} 次无响应\n时间：${ts}\n\n—— 来自 NAS 上的 IPwatch`;
+    text = `告警级别：${sevText(sev)}\n主机：${host.name}（${addrLabel}）\n状态：探测失败，连续 ${host.fails || '?'} 次无响应\n时间：${ts}\n\n—— 来自 NAS 上的 IPwatch`;
+  } else if (event === 'degraded') {
+    title = `【IPwatch 质量劣化】${sevTag}${host.name}`;
+    text = `告警级别：${sevText(sev)}\n主机：${host.name}（${addrLabel}）\n状态：在线但质量超过阈值\n原因：${(extra && extra.reason) || '延迟或丢包超限'}\n时间：${ts}\n\n—— 来自 NAS 上的 IPwatch`;
+  } else if (event === 'recovered') {
+    const mins = extra && extra.duration ? Math.round(extra.duration / 60) : 0;
+    const durText = mins >= 1 ? `${mins} 分钟` : `${extra.duration || '?'} 秒`;
+    title = `【IPwatch 质量恢复】${host.name}`;
+    text = `主机：${host.name}（${addrLabel}）\n状态：质量指标恢复正常\n劣化时长：${durText}\n时间：${ts}\n\n—— 来自 NAS 上的 IPwatch`;
   } else {
     const mins = extra && extra.duration ? Math.round(extra.duration / 60) : 0;
     const durText = mins >= 1 ? `${mins} 分钟` : `${extra.duration || '?'} 秒`;
     title = `【IPwatch 已恢复】${host.name}`;
-    text = `主机：${host.name}（${host.port ? `${host.host}:${host.port}` : host.host}）\n状态：恢复在线\n掉线时长：${durText}\n时间：${ts}\n\n—— 来自 NAS 上的 IPwatch`;
+    text = `主机：${host.name}（${addrLabel}）\n状态：恢复在线\n掉线时长：${durText}\n时间：${ts}\n\n—— 来自 NAS 上的 IPwatch`;
   }
 
   const updates = {};
+  const recoverySkip = (event === 'up' || event === 'recovered') && !wantMail && n !== 'none';
+  const recoverySkipWx = (event === 'up' || event === 'recovered') && !wantWx && n !== 'none';
   const skipMailDetail = maintSilent ? '维护窗口内静默'
-    : (event === 'up' && !wantMail && n !== 'none' ? '恢复通知已关闭'
+    : (recoverySkip ? '恢复通知已关闭'
     : (n === 'none' ? '设备设为不通知' : (n === 'wx' ? '本设备仅微信通知' : '邮件通知未开启')));
   const skipWxDetail = maintSilent ? '维护窗口内静默'
-    : (event === 'up' && !wantWx && n !== 'none' ? '恢复通知已关闭'
+    : (recoverySkipWx ? '恢复通知已关闭'
     : (n === 'none' ? '设备设为不通知' : (n === 'mail' ? '本设备仅邮件通知' : 'Webhook 通知未开启')));
 
   if (wantMail) {
@@ -188,7 +200,7 @@ async function onMonitorEvent(host, event, extra) {
     updates.wx_detail = skipWxDetail;
   }
   // 首次掉线通知成功后，初始化通知计数（供重复提醒判断）
-  if (event === 'down' && (wantMail || wantWx)) {
+  if ((event === 'down' || event === 'degraded') && (wantMail || wantWx)) {
     updates.notify_count = 1;
     updates.last_notify_at = Date.now();
   }
@@ -298,7 +310,7 @@ function maskEmail(v) {
 }
 
 function maskSettings() {
-  const keys = ['check_interval', 'retries', 'keep_days', 'mail_enabled', 'smtp_host', 'smtp_port', 'smtp_secure', 'mail_enabled', 'wx_enabled', 'wx_type', 'wx_key', 'notify_on_recovery', 'repeat_notify_hours'];
+  const keys = ['check_interval', 'retries', 'keep_days', 'mail_enabled', 'smtp_host', 'smtp_port', 'smtp_secure', 'mail_enabled', 'wx_enabled', 'wx_type', 'wx_key', 'notify_on_recovery', 'repeat_notify_hours', 'latency_threshold_ms', 'loss_threshold_pct'];
   const out = {};
   for (const k of keys) out[k] = getSetting(k) || '';
   // 含邮箱的字段打码显示，前端回传含 *** 的值会被忽略（保留原值）
@@ -356,6 +368,14 @@ function validateHost(body) {
   const notify = ['default', 'mail', 'wx', 'both', 'none'].includes(body.notify) ? body.notify : 'default';
   const severity = ['info', 'warning', 'critical'].includes(body.severity) ? body.severity : 'warning';
   const notifyRecovery = [-1, 0, 1].includes(Number(body.notify_recovery)) ? Number(body.notify_recovery) : -1;
+  // 质量阈值三态：-1=跟随全局 0=关闭 >0=自定义（上限 60000ms / 100%）
+  const normThreshold = (v, max) => {
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < -1) return -1;
+    return Math.min(Math.round(n), max);
+  };
+  const maxLatency = normThreshold(body.max_latency, 60000);
+  const maxLoss = normThreshold(body.max_loss, 100);
   const maintEnabled = body.maint_enabled ? 1 : 0;
   const hhmm = s => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(s || '')) ? String(s) : '';
   const maintStart = hhmm(body.maint_start);
@@ -367,7 +387,7 @@ function validateHost(body) {
   return {
     name, host, port, ports, interval: Math.min(Math.max(interval, 10), 3600),
     retries: Math.min(Math.max(retries, 1), 10), grp, notify,
-    severity, notifyRecovery, maintEnabled, maintStart, maintEnd
+    severity, notifyRecovery, maintEnabled, maintStart, maintEnd, maxLatency, maxLoss
   };
 }
 
@@ -473,7 +493,8 @@ const handleRequest = async (req, res) => {
         const paused = db.prepare('SELECT COUNT(*) c FROM hosts WHERE paused = 1').get().c;
         const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
         const todayAlerts = db.prepare("SELECT COUNT(*) c FROM records WHERE event = 'down' AND created_at >= ?").get(dayStart.getTime()).c;
-        return sendJson(res, 200, { total, up, down, paused, todayAlerts });
+        const degraded = db.prepare("SELECT COUNT(*) c FROM hosts WHERE status = 'up' AND quality = 1").get().c;
+        return sendJson(res, 200, { total, up, down, paused, todayAlerts, degraded });
       }
 
       if (route === '/hosts' && method === 'GET') {
@@ -486,8 +507,8 @@ const handleRequest = async (req, res) => {
         const v = validateHost(body);
         if (v.err) return sendJson(res, 400, { error: v.err });
         const r = getDb().prepare(
-          'INSERT INTO hosts (name, host, port, ports, interval_s, retries, grp, notify, severity, notify_recovery, maint_enabled, maint_start, maint_end, creator, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-        ).run(v.name, v.host, v.port, v.ports, v.interval, v.retries, v.grp, v.notify, v.severity, v.notifyRecovery, v.maintEnabled, v.maintStart, v.maintEnd, userid, Date.now());
+          'INSERT INTO hosts (name, host, port, ports, interval_s, retries, grp, notify, severity, notify_recovery, maint_enabled, maint_start, maint_end, creator, created_at, max_latency, max_loss) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        ).run(v.name, v.host, v.port, v.ports, v.interval, v.retries, v.grp, v.notify, v.severity, v.notifyRecovery, v.maintEnabled, v.maintStart, v.maintEnd, userid, Date.now(), v.maxLatency, v.maxLoss);
         return sendJson(res, 200, { id: r.lastInsertRowid });
       }
 
@@ -498,12 +519,12 @@ const handleRequest = async (req, res) => {
         const mode = body.mode === 'replace' ? 'replace' : 'append';
         const db = getDb();
         const ins = db.prepare(
-          'INSERT INTO hosts (name, host, port, ports, interval_s, retries, grp, notify, severity, notify_recovery, maint_enabled, maint_start, maint_end, creator, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+          'INSERT INTO hosts (name, host, port, ports, interval_s, retries, grp, notify, severity, notify_recovery, maint_enabled, maint_start, maint_end, creator, created_at, max_latency, max_loss) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         // 追加模式遇到同名同 IP 时更新其配置字段（探测状态/失败次数不动），
         // 这样「导出 CSV → 表格里改 → 再导入」的批量编辑流程才会生效。
         const upd = db.prepare(
-          'UPDATE hosts SET name=?, port=?, ports=?, interval_s=?, retries=?, grp=?, notify=?, severity=?, notify_recovery=?, maint_enabled=?, maint_start=?, maint_end=? WHERE id=?'
+          'UPDATE hosts SET name=?, port=?, ports=?, interval_s=?, retries=?, grp=?, notify=?, severity=?, notify_recovery=?, maint_enabled=?, maint_start=?, maint_end=?, max_latency=?, max_loss=? WHERE id=?'
         );
         const result = { added: 0, updated: 0, skipped: 0, invalid: 0, errors: [] };
         // node:sqlite 没有 transaction() 包装，用显式 BEGIN/COMMIT/ROLLBACK（与 /restore 一致）
@@ -520,11 +541,11 @@ const handleRequest = async (req, res) => {
             const key = v.name + '|' + v.host;
             const existId = mode === 'append' ? byKey.get(key) : null;
             if (existId != null) {
-              upd.run(v.name, v.port, v.ports, v.interval, v.retries, v.grp, v.notify, v.severity, v.notifyRecovery, v.maintEnabled, v.maintStart, v.maintEnd, existId);
+              upd.run(v.name, v.port, v.ports, v.interval, v.retries, v.grp, v.notify, v.severity, v.notifyRecovery, v.maintEnabled, v.maintStart, v.maintEnd, v.maxLatency, v.maxLoss, existId);
               result.updated++;
               continue;
             }
-            ins.run(v.name, v.host, v.port, v.ports, v.interval, v.retries, v.grp, v.notify, v.severity, v.notifyRecovery, v.maintEnabled, v.maintStart, v.maintEnd, userid, Date.now());
+            ins.run(v.name, v.host, v.port, v.ports, v.interval, v.retries, v.grp, v.notify, v.severity, v.notifyRecovery, v.maintEnabled, v.maintStart, v.maintEnd, userid, Date.now(), v.maxLatency, v.maxLoss);
             byKey.set(key, -1);
             result.added++;
           }
@@ -553,8 +574,8 @@ const handleRequest = async (req, res) => {
           const v = validateHost(body);
           if (v.err) return sendJson(res, 400, { error: v.err });
           const paused = body.paused !== undefined ? (body.paused ? 1 : 0) : host.paused;
-          db.prepare('UPDATE hosts SET name = ?, host = ?, port = ?, ports = ?, interval_s = ?, retries = ?, grp = ?, notify = ?, severity = ?, notify_recovery = ?, maint_enabled = ?, maint_start = ?, maint_end = ?, paused = ? WHERE id = ?')
-            .run(v.name, v.host, v.port, v.ports, v.interval, v.retries, v.grp, v.notify, v.severity, v.notifyRecovery, v.maintEnabled, v.maintStart, v.maintEnd, paused, id);
+          db.prepare('UPDATE hosts SET name = ?, host = ?, port = ?, ports = ?, interval_s = ?, retries = ?, grp = ?, notify = ?, severity = ?, notify_recovery = ?, maint_enabled = ?, maint_start = ?, maint_end = ?, paused = ?, max_latency = ?, max_loss = ? WHERE id = ?')
+            .run(v.name, v.host, v.port, v.ports, v.interval, v.retries, v.grp, v.notify, v.severity, v.notifyRecovery, v.maintEnabled, v.maintStart, v.maintEnd, paused, v.maxLatency, v.maxLoss, id);
           return sendJson(res, 200, { ok: true });
         }
         if (method === 'DELETE') {
@@ -572,7 +593,7 @@ const handleRequest = async (req, res) => {
         // 避免「掉线主机」有设备而「报警记录」空白
         ensureActiveDownRecords();
         let rows, total;
-        if (type === 'down' || type === 'up') {
+        if (['down', 'up', 'degraded', 'recovered'].includes(type)) {
           rows = db.prepare('SELECT * FROM records WHERE event = ? ORDER BY created_at DESC LIMIT ?').all(type, limit);
           total = db.prepare('SELECT COUNT(*) c FROM records WHERE event = ?').get(type).c;
         } else {
@@ -598,8 +619,8 @@ const handleRequest = async (req, res) => {
       // 保留恢复(up)记录，不影响设备配置与其它表的数据。
       if (route === '/records/down' && method === 'DELETE') {
         const db = getDb();
-        const n = db.prepare("SELECT COUNT(*) c FROM records WHERE event = 'down'").get().c;
-        db.prepare("DELETE FROM records WHERE event = 'down'").run();
+        const n = db.prepare("SELECT COUNT(*) c FROM records WHERE event IN ('down','degraded')").get().c;
+        db.prepare("DELETE FROM records WHERE event IN ('down','degraded')").run();
         // 同上：仍处于掉线状态的设备要留在事件流里
         const restored = rebuildActiveDownRecords();
         return sendJson(res, 200, { ok: true, deleted: n, restored });
@@ -617,12 +638,12 @@ const handleRequest = async (req, res) => {
         ensureActiveDownRecords();
         const since = Date.now() - hours * 3600 * 1000;
         const rows = db.prepare(
-          "SELECT * FROM records WHERE event = 'down' AND created_at >= ? ORDER BY created_at DESC LIMIT ?"
+          "SELECT * FROM records WHERE event IN ('down','degraded') AND created_at >= ? ORDER BY created_at DESC LIMIT ?"
         ).all(since, limit);
         const inWindow = db.prepare(
-          "SELECT COUNT(*) c FROM records WHERE event = 'down' AND created_at >= ?"
+          "SELECT COUNT(*) c FROM records WHERE event IN ('down','degraded') AND created_at >= ?"
         ).get(since).c;
-        const total = db.prepare("SELECT COUNT(*) c FROM records WHERE event = 'down'").get().c;
+        const total = db.prepare("SELECT COUNT(*) c FROM records WHERE event IN ('down','degraded')").get().c;
         return sendJson(res, 200, {
           rows,
           inWindow,          // 时间窗口内的掉线事件数
@@ -715,7 +736,7 @@ const handleRequest = async (req, res) => {
 
       if (route === '/settings' && method === 'POST') {
         const body = await readBody(req);
-        const allowed = ['check_interval', 'retries', 'keep_days', 'mail_enabled', 'smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'mail_from', 'mail_to', 'wx_enabled', 'wx_type', 'wx_key', 'notify_on_recovery', 'repeat_notify_hours'];
+        const allowed = ['check_interval', 'retries', 'keep_days', 'mail_enabled', 'smtp_host', 'smtp_port', 'smtp_secure', 'smtp_user', 'mail_from', 'mail_to', 'wx_enabled', 'wx_type', 'wx_key', 'notify_on_recovery', 'repeat_notify_hours', 'latency_threshold_ms', 'loss_threshold_pct'];
         for (const k of allowed) {
           // 含 *** 的打码值 = 前端未修改，保留原值
           if (body[k] !== undefined && !String(body[k]).includes('***')) setSetting(k, body[k]);
@@ -775,8 +796,8 @@ const handleRequest = async (req, res) => {
             const ins = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)');
             for (const [k, v] of Object.entries(body.settings)) ins.run(k, String(v));
           }
-          const ih = db.prepare('INSERT INTO hosts (id, name, host, port, interval_s, retries, grp, notify, severity, notify_recovery, maint_enabled, maint_start, maint_end, paused, status, fails, last_change, last_latency, last_check, creator, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-          for (const h of body.hosts) ih.run(h.id, h.name, h.host, h.port, h.interval_s, h.retries, h.grp || '', h.notify || 'default', h.severity || 'warning', h.notify_recovery == null ? -1 : h.notify_recovery, h.maint_enabled || 0, h.maint_start || '', h.maint_end || '', h.paused, h.status, h.fails, h.last_change, h.last_latency, h.last_check, h.creator, h.created_at);
+          const ih = db.prepare('INSERT INTO hosts (id, name, host, port, interval_s, retries, grp, notify, severity, notify_recovery, maint_enabled, maint_start, maint_end, paused, status, fails, last_change, last_latency, last_check, creator, created_at, max_latency, max_loss, quality, quality_since) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+          for (const h of body.hosts) ih.run(h.id, h.name, h.host, h.port, h.interval_s, h.retries, h.grp || '', h.notify || 'default', h.severity || 'warning', h.notify_recovery == null ? -1 : h.notify_recovery, h.maint_enabled || 0, h.maint_start || '', h.maint_end || '', h.paused, h.status, h.fails, h.last_change, h.last_latency, h.last_check, h.creator, h.created_at, h.max_latency == null ? -1 : h.max_latency, h.max_loss == null ? -1 : h.max_loss, h.quality || 0, h.quality_since || 0);
           const ir = db.prepare('INSERT INTO records (id, host_id, host_name, host_addr, event, start_at, created_at, duration_s, mail_status, mail_detail, wx_status, wx_detail, severity, acked, ack_by, ack_at, note, notify_count, last_notify_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
           for (const r of (body.records || [])) ir.run(r.id, r.host_id, r.host_name, r.host_addr, r.event, r.start_at, r.created_at, r.duration_s, r.mail_status, r.mail_detail, r.wx_status, r.wx_detail, r.severity || '', r.acked || 0, r.ack_by || '', r.ack_at || 0, r.note || '', r.notify_count || 0, r.last_notify_at || 0);
           const iu = db.prepare('INSERT INTO users (username, pass_hash, created_at) VALUES (?, ?, ?)');

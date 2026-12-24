@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>IPwatch</title>
-<link rel="stylesheet" href="/app/ipwatch/style.css?v=923">
+<link rel="stylesheet" href="/app/ipwatch/style.css?v=924">
 </head>
 <body>
 <aside class="side">
@@ -17,7 +17,7 @@
     <a data-view="settings" href="#">⚙ 系统设置</a>
   </nav>
   <div class="side-foot">
-    <div class="ver">v0.9.23 · 梦非常浪漫</div>
+    <div class="ver">v0.9.24 · 梦非常浪漫</div>
   </div>
 </aside>
 
@@ -229,6 +229,8 @@
         <label>探测间隔（秒，10-3600）<input type="number" id="setInterval" min="10" max="3600"></label>
         <label>连续失败次数判定掉线（1-10）<input type="number" id="setRetries" min="1" max="10"></label>
         <label>报警记录保留天数<input type="number" id="setKeepDays" min="1" max="3650"></label>
+        <label>延迟上限（ms，0=关闭）<input type="number" id="setLatencyMs" min="0" max="60000"><span class="hint" style="margin-top:4px">在线但连续多次延迟超限即判「质量劣化」，0=只判掉线</span></label>
+        <label>丢包率上限（%，0=关闭）<input type="number" id="setLossPct" min="0" max="100"><span class="hint" style="margin-top:4px">最近 10 次探测失败占比超限即判「质量劣化」，0=关闭</span></label>
         <div class="panel-foot"><button class="btn" id="btnSaveProbe">保存探测参数</button></div>
       </div>
       <div class="panel">
@@ -243,7 +245,7 @@
       </div>
       <div class="panel">
         <h3>ℹ 关于</h3>
-        <div class="hint">IPwatch v0.9.23<br>轻量主机在线监测 · ICMP+TCP+ARP 探测 · 邮件/微信报警<br>开发者：梦非常浪漫<br>数据存储：应用数据目录 SQLite，按保留天数自动清理</div>
+        <div class="hint">IPwatch v0.9.24<br>轻量主机在线监测 · ICMP+TCP+ARP 探测 · 邮件/微信报警<br>开发者：梦非常浪漫<br>数据存储：应用数据目录 SQLite，按保留天数自动清理</div>
         <div class="hint" id="runtimeInfo"></div>
         <div class="hint warn-box" id="icmpWarn" style="display:none"></div>
       </div>
@@ -285,6 +287,10 @@
       <label>探测间隔（秒）<input type="number" id="mInterval" value="30" min="10" max="3600"></label>
     </div>
     <label>连续失败几次判定掉线<input type="number" id="mRetries" value="3" min="1" max="10"></label>
+    <div class="row2">
+      <label>延迟上限 ms（-1跟随 0关闭）<input type="number" id="mMaxLatency" value="-1" min="-1" max="60000"></label>
+      <label>丢包率上限 %（-1跟随 0关闭）<input type="number" id="mMaxLoss" value="-1" min="-1" max="100"></label>
+    </div>
     <div class="row2">
       <label>分组<input type="text" id="mGroup" placeholder="如：网关 / iot / 办公"></label>
       <label>掉线通知方式
@@ -422,6 +428,6 @@
 </div>
 
 <div id="toast" class="toast" style="display:none"></div>
-<script src="/app/ipwatch/app.js?v=923"></script>
+<script src="/app/ipwatch/app.js?v=924"></script>
 </body>
 </html>

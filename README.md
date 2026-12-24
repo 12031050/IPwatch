@@ -14,21 +14,21 @@
 
 | 项目 | 内容 |
 |------|------|
-| 当前版本 | v0.9.23 |
-| 安装包 | `ipwatch_v0.9.23.fpk` |
-| 文件大小 | 1127.0 KB（1,154,006 字节） |
-| SHA-256 | `07471f2e856412d929e3c35f47c215fb15e2ae82cd201c9c22530bda0ba1b0bf` |
+| 当前版本 | v0.9.24 |
+| 安装包 | `ipwatch_v0.9.24.fpk` |
+| 文件大小 | 1130.9 KB（1,158,014 字节） |
+| SHA-256 | `179041aef8b7c6f343825fbdece341f73e62146d51e2e8e6667d50a8ac09a85c` |
 | 适用平台 | 飞牛 fnOS（all 架构），需系统 Node.js v22 运行时应用（`nodejs_v22`） |
 | 服务端口 | 5210 |
 
 直接下载地址（推荐，点击即可下载）：
 
-👉 https://raw.githubusercontent.com/12031050/IPwatch/main/dist/ipwatch_v0.9.23.fpk
+👉 https://raw.githubusercontent.com/12031050/IPwatch/main/dist/ipwatch_v0.9.24.fpk
 
 其他入口：
 
 - [仓库内安装包文件](dist/)（在 GitHub 文件列表中打开后点 `Download raw file`）
-- [Tags / Releases](../../releases)：已推送 `v0.9.23` 标签，后续版本将在此发布
+- [Tags / Releases](../../releases)：已推送 `v0.9.24` 标签，后续版本将在此发布
 - 历史版本与变更说明见 [manifest](manifest) 中的 `changelog` 字段
 - 也可从 [GitHub Pages 下载页](https://12031050.github.io/IPwatch/) 获取
 
@@ -102,7 +102,7 @@ IPwatch 是一个运行在飞牛 fnOS 上的第三方应用，对标 Zabbix 的�
 2. 将 FPK 文件上传到 NAS
 3. 在 SSH 中执行：
    ```bash
-   appcenter-cli install-local /path/to/ipwatch_v0.9.23.fpk
+   appcenter-cli install-local /path/to/ipwatch_v0.9.24.fpk
    ```
 4. 安装完成后，在飞牛桌面打开 IPwatch
 
@@ -111,7 +111,7 @@ IPwatch 是一个运行在飞牛 fnOS 上的第三方应用，对标 Zabbix 的�
 # 在项目目录执行（需 fnpack 工具）
 fnpack build --directory ipwatch
 ```
-打包后生成的 `ipwatch.fpk` 会按 manifest 版本号重命名（如 `ipwatch_v0.9.23.fpk`），不会覆盖历史版本。
+打包后生成的 `ipwatch.fpk` 会按 manifest 版本号重命名（如 `ipwatch_v0.9.24.fpk`），不会覆盖历史版本。
 
 ---
 
@@ -165,7 +165,7 @@ ipwatch/
 
 ## 版本
 
-当前版本：**v0.9.23**
+当前版本：**v0.9.24**
 
 完整更新记录见 [manifest](manifest) 中的 `changelog` 字段。
 

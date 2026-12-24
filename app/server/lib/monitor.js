@@ -21,6 +21,35 @@ function recordLatency(db, hostId, ok, latency) {
   } catch (_) { /* 历史表缺失等异常不应影响主探测流程 */ }
 }
 
+// 质量阈值生效值：设备级 -1=跟随全局，0=关闭，>0=自定义
+function qualityThresholds(h) {
+  const pick = (v, setting, max) => {
+    const n = Number(v);
+    const eff = n >= 0 ? n : (parseInt(getSetting(setting) || '0', 10) || 0);
+    return Math.min(Math.max(eff, 0), max);
+  };
+  const latencyMs = pick(h.max_latency, 'latency_threshold_ms', 60000);
+  const lossPct = pick(h.max_loss, 'loss_threshold_pct', 100);
+  return { latencyMs, lossPct, enabled: latencyMs > 0 || lossPct > 0 };
+}
+
+// 最近 N 次探测的丢包率（%）；采样不足 5 次时返回 0，避免刚添加设备就误报
+function recentLossRate(db, hostId, window = 10) {
+  try {
+    const rows = db.prepare('SELECT ok FROM latency_history WHERE host_id = ? ORDER BY id DESC LIMIT ?').all(hostId, window);
+    if (rows.length < 5) return { pct: 0, total: rows.length };
+    const lost = rows.filter(r => !r.ok).length;
+    return { pct: Math.round(lost / rows.length * 100), total: rows.length };
+  } catch (_) { return { pct: 0, total: 0 }; }
+}
+
+// 关闭某台设备当前未结束的 degraded 记录（与 down 记录的闭合方式一致）
+function closeOpenDegraded(db, hostId, now, duration) {
+  db.prepare(
+    "UPDATE records SET ended_at=?, duration_s=? WHERE event='degraded' AND host_id=? AND ended_at=0"
+  ).run(now, Math.max(1, Math.round(duration / 1000)), hostId);
+}
+
 // TCP 探测：connect 成功 = 在线；ECONNREFUSED/ECONNRESET（主机回 RST）= 端口没开但主机在线；
 // 只有超时/网络不可达才算失败。这样门禁机、摄像头等"没有配的端口"也不会被误判掉线。
 //
@@ -232,8 +261,9 @@ async function reachability(host, port, extraPorts) {
 
 class Monitor {
   constructor(onEvent) {
-    this.onEvent = onEvent;          // async (host, event:'down'|'up', extra) => void
+    this.onEvent = onEvent;          // async (host, event, extra) => void
     this.state = new Map();          // id -> { nextCheck, probing }
+    this.qualityState = new Map();   // id -> { badLat, badLoss, good } 质量劣化防抖计数
     this.timer = null;
     this.dailyTimer = null;
     this.scanning = false;
@@ -311,14 +341,22 @@ class Monitor {
           'INSERT INTO records (host_id, host_name, host_addr, event, start_at, created_at, duration_s, severity) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
         ).run(h.id, h.name, h.port ? `${h.host}:${h.port}` : h.host, 'up', h.last_change || now, now, duration, h.severity || 'warning');
         if (this.onEvent) this.onEvent({ ...h, status: 'up' }, 'up', { recordId: r.lastInsertRowid, duration });
-      } else {
-        // 首次探测成功（unknown -> up）时，把在线起始时间记为现在，避免"保持在线 2 万天"
-        const since = h.status === 'up' ? (h.last_change || now) : now;
-        db.prepare('UPDATE hosts SET status = ?, fails = 0, last_change = ?, last_latency = ?, last_check = ? WHERE id = ?')
-          .run('up', since, latency, now, h.id);
-      }
+        } else {
+          // 首次探测成功（unknown -> up）时，把在线起始时间记为现在，避免"保持在线 2 万天"
+          const since = h.status === 'up' ? (h.last_change || now) : now;
+          db.prepare('UPDATE hosts SET status = ?, fails = 0, last_change = ?, last_latency = ?, last_check = ? WHERE id = ?')
+            .run('up', since, latency, now, h.id);
+        }
+      await this.applyQuality(h, probe, now);
     } else {
       // 探测失败
+      // 已掉线时不再讨论「在线但质量劣化」：关闭未结束的 degraded 记录并归零
+      this.qualityState.set(h.id, { badLat: 0, badLoss: 0, good: 0 });
+      const cur = db.prepare('SELECT quality, quality_since FROM hosts WHERE id = ?').get(h.id);
+      if (cur && cur.quality === 1) {
+        closeOpenDegraded(db, h.id, now, now - (cur.quality_since || now));
+        db.prepare('UPDATE hosts SET quality = 0, quality_since = 0 WHERE id = ?').run(h.id);
+      }
       const fails = (h.fails || 0) + 1;
       if (fails >= retries && h.status !== 'down') {
         db.prepare('UPDATE hosts SET status = ?, fails = ?, last_change = ?, last_latency = NULL, last_check = ? WHERE id = ?')
@@ -331,6 +369,64 @@ class Monitor {
         db.prepare('UPDATE hosts SET fails = ?, last_check = ? WHERE id = ?').run(fails, now, h.id);
       }
     }
+  }
+
+  // 质量劣化判定：仅对 status='up' 且启用阈值（延迟或丢包）的设备生效。
+  // 延迟连续 N 次超限 或 最近 10 次采样丢包率连续 2 轮超限 → degraded；
+  // 连续 2 次均恢复正常 → recovered。不改动 status，不影响原有 up/down 语义。
+  async applyQuality(h, probe, now) {
+    const q = qualityThresholds(h);
+    const qs = this.qualityState.get(h.id) || { badLat: 0, badLoss: 0, good: 0 };
+    if (!q.enabled) {
+      this.qualityState.set(h.id, { badLat: 0, badLoss: 0, good: 0 });
+      return;
+    }
+    const db = getDb();
+    const cur = db.prepare('SELECT * FROM hosts WHERE id = ?').get(h.id);
+    if (!cur || cur.status !== 'up' || cur.paused) {
+      if (cur && cur.quality === 1) {
+        closeOpenDegraded(db, cur.id, now, now - (cur.quality_since || now));
+        db.prepare('UPDATE hosts SET quality = 0, quality_since = 0 WHERE id = ?').run(cur.id);
+      }
+      this.qualityState.set(h.id, { badLat: 0, badLoss: 0, good: 0 });
+      return;
+    }
+    const lat = probe.latency;
+    const loss = recentLossRate(db, h.id, 10);
+    const latBad = q.latencyMs > 0 && lat != null && lat > q.latencyMs;
+    const lossBad = q.lossPct > 0 && loss.pct > q.lossPct;
+    qs.badLat = latBad ? qs.badLat + 1 : 0;
+    qs.badLoss = lossBad ? qs.badLoss + 1 : 0;
+    qs.good = (latBad || lossBad) ? 0 : qs.good + 1;
+    const badLatNeed = Math.max(2, Math.min(cur.retries || 3, 5));
+    const shouldDegrade = qs.badLat >= badLatNeed || qs.badLoss >= 2;
+    const shouldRecover = qs.good >= 2;
+
+    if (cur.quality !== 1 && shouldDegrade) {
+      const reasons = [];
+      if (latBad) reasons.push(`延迟 ${Math.round(lat)}ms 超过上限 ${q.latencyMs}ms`);
+      if (lossBad) reasons.push(`丢包率 ${loss.pct}% 超过上限 ${q.lossPct}%`);
+      db.prepare('UPDATE hosts SET quality = 1, quality_since = ? WHERE id = ?').run(now, cur.id);
+      const r = db.prepare(
+        'INSERT INTO records (host_id, host_name, host_addr, event, start_at, created_at, severity) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      ).run(cur.id, cur.name, cur.port ? `${cur.host}:${cur.port}` : cur.host, 'degraded', now, now, cur.severity || 'warning');
+      if (this.onEvent) this.onEvent({ ...cur, status: 'up', quality: 1 }, 'degraded', {
+        recordId: r.lastInsertRowid, reason: reasons.join('；'), latency: lat, lossPct: loss.pct,
+        maxLatency: q.latencyMs, maxLoss: q.lossPct
+      });
+      qs.badLat = 0; qs.badLoss = 0; qs.good = 0;
+    } else if (cur.quality === 1 && shouldRecover) {
+      const duration = Math.max(1, now - (cur.quality_since || now));
+      closeOpenDegraded(db, cur.id, now, duration);
+      db.prepare('UPDATE hosts SET quality = 0, quality_since = 0 WHERE id = ?').run(cur.id);
+      const r = db.prepare(
+        'INSERT INTO records (host_id, host_name, host_addr, event, start_at, created_at, duration_s, severity) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+      ).run(cur.id, cur.name, cur.port ? `${cur.host}:${cur.port}` : cur.host, 'recovered',
+        cur.quality_since || now, now, Math.round(duration / 1000), cur.severity || 'warning');
+      if (this.onEvent) this.onEvent({ ...cur, status: 'up', quality: 0 }, 'recovered', { recordId: r.lastInsertRowid, duration });
+      qs.badLat = 0; qs.badLoss = 0; qs.good = 0;
+    }
+    this.qualityState.set(h.id, qs);
   }
 
   // 手动立即探测（不触发状态机/通知，只返回结果）

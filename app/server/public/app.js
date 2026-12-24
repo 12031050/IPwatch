@@ -30,10 +30,12 @@ async function ensureDefaults() {
     const s = await api('/settings');
     state.defaults = {
       interval: Math.min(Math.max(+s.check_interval || 30, 10), 3600),
-      retries: Math.min(Math.max(+s.retries || 3, 1), 10)
+      retries: Math.min(Math.max(+s.retries || 3, 1), 10),
+      latency: Math.min(Math.max(+s.latency_threshold_ms || 0, 0), 60000),
+      loss: Math.min(Math.max(+s.loss_threshold_pct || 0, 0), 100)
     };
   } catch (_) {
-    state.defaults = { interval: 30, retries: 3 };
+    state.defaults = { interval: 30, retries: 3, latency: 0, loss: 0 };
   }
   return state.defaults;
 }
@@ -375,14 +377,16 @@ function renderSummary() {
   const s = state.summary;
   if (!s) return;
   $('#stTotal').innerHTML = `${s.total} <small>台</small>`;
-  $('#stUp').innerHTML = `${s.up} <small>台</small>`;
+  $('#stUp').innerHTML = `${s.up} <small>台</small>` + (s.degraded > 0 ? `<span class="deg-hint" title="在线但延迟或丢包超过阈值">含 ${s.degraded} 台劣化</span>` : '');
   $('#stDown').innerHTML = `${s.down} <small>台</small>`;
   $('#stToday').innerHTML = `${s.todayAlerts} <small>条</small>`;
 }
 
 function statusHtml(h) {
   if (h.paused) return '<span class="st pause"><i></i>暂停</span>';
-  if (h.status === 'up') return '<span class="st up"><i></i>在线</span>';
+  if (h.status === 'up') return h.quality === 1
+    ? '<span class="st warn"><i></i>劣化</span>'
+    : '<span class="st up"><i></i>在线</span>';
   if (h.status === 'down') return '<span class="st down"><i></i>掉线</span>';
   return '<span class="st unknown"><i></i>待探测</span>';
 }
@@ -416,7 +420,7 @@ function renderHosts() {
   const pg = paginate('hosts', rows, '台');
   tbody.innerHTML = pg.rows.map(h => {
     const latency = h.status === 'up' && h.last_latency != null
-      ? `<span class="latency-link" data-chart="${h.id}" title="查看延迟/丢包曲线">${h.last_latency < 1 ? '<1' : Math.round(h.last_latency)} ms</span>` : '—';
+      ? `<span class="latency-link" data-chart="${h.id}" title="查看延迟/丢包曲线"${h.quality === 1 ? ' style="color:var(--amber)"' : ''}>${h.last_latency < 1 ? '<1' : Math.round(h.last_latency)} ms</span>` : '—';
     const maintTag = h.maint_enabled ? ' <span class="tag" style="color:var(--amber)" title="维护窗口内静默告警">维护</span>' : '';
     // 「最近变化」合并进状态列：与状态徽标同一水平行显示在线时长 / 掉线时间
     const change = h.paused ? '<span class="st-sub">手动暂停</span>'
@@ -496,6 +500,7 @@ const HOST_CSV_COLS = [
   ['name', '名称'], ['host', 'IP/域名'], ['port', '端口'], ['ports', '多端口'],
   ['grp', '分组'], ['severity', '告警级别'], ['notify', '通知方式'],
   ['notify_recovery', '恢复通知'], ['interval_s', '探测间隔(秒)'], ['retries', '掉线判定次数'],
+  ['max_latency', '延迟上限(ms)'], ['max_loss', '丢包率上限(%)'],
   ['maint_enabled', '维护窗口'], ['maint_start', '维护开始'], ['maint_end', '维护结束']
 ];
 const SEV_REV = { '提示': 'info', '警告': 'warning', '严重': 'critical', info: 'info', warning: 'warning', critical: 'critical' };
@@ -551,6 +556,7 @@ $('#btnImportHosts').addEventListener('click', async () => {
     const idx = {};
     HOST_CSV_COLS.forEach(c => { const i = head.indexOf(c[1]); if (i >= 0) idx[c[0]] = i; });
     if (idx.name == null || idx.host == null) { el.innerHTML = '<span class="fail">表头缺少「名称」或「IP/域名」列</span>'; return; }
+    const parseThreshold = s => { const v = String(s || '').trim(); if (v === '') return -1; const n = Number(v); return Number.isFinite(n) ? n : -1; };
     const hosts = [];
     for (let li = 1; li < lines.length; li++) {
       const cells = parseCsvLine(lines[li]);
@@ -563,6 +569,8 @@ $('#btnImportHosts').addEventListener('click', async () => {
         notify_recovery: get('notify_recovery') === '不发送' ? 0 : get('notify_recovery') === '发送' ? 1 : -1,
         interval_s: get('interval_s') || 30,
         retries: get('retries') || 3,
+        max_latency: parseThreshold(get('max_latency')),
+        max_loss: parseThreshold(get('max_loss')),
         maint_enabled: get('maint_enabled') === '是' ? 1 : 0,
         maint_start: get('maint_start'), maint_end: get('maint_end')
       });
@@ -592,11 +600,12 @@ function renderFeed() {
     const durSec = Math.max(0, Math.floor((Date.now() - (r.start_at || r.created_at)) / 1000));
     const mail = notifyAction(r.mail_status, r.mail_detail, '邮件');
     const wx = notifyAction(r.wx_status, r.wx_detail, '微信');
-    return `<div class="evt red">
-      <div class="evt-line"><span class="t">${fmtShort(r.created_at)}</span><b>${esc(r.host_name)}</b><span class="evt-act">判定掉线</span> <span class="evt-dur">已持续 ${fmtDur(durSec)}</span></div>
+    const isDeg = r.event === 'degraded';
+    return `<div class="evt ${isDeg ? 'amber' : 'red'}">
+      <div class="evt-line"><span class="t">${fmtShort(r.created_at)}</span><b>${esc(r.host_name)}</b><span class="evt-act">${isDeg ? '质量劣化' : '判定掉线'}</span> <span class="evt-dur">已持续 ${fmtDur(durSec)}</span></div>
       <div class="evt-acts">${mail} ${wx}</div>
     </div>`;
-  }).join('') : '<div class="evt"><span class="d">暂无掉线事件，探测引擎按设定间隔巡检</span></div>';
+  }).join('') : '<div class="evt"><span class="d">暂无掉线或劣化事件，探测引擎按设定间隔巡检</span></div>';
   // 页脚说明：显示窗口内条数，隐藏了多少条更早的
   const info = state.feed;
   const inWin = info.inWindow != null ? info.inWindow : rows.length;
@@ -667,6 +676,8 @@ function openHostModal(h) {
   $('#mNotify').value = h && NOTIFY_LABEL[h.notify] ? h.notify : 'default';
   $('#mSeverity').value = h && SEV_LABEL[h.severity] ? h.severity : 'warning';
   $('#mNotifyRecovery').value = h && h.notify_recovery != null ? String(h.notify_recovery) : '-1';
+  $('#mMaxLatency').value = h && h.max_latency != null ? String(h.max_latency) : '-1';
+  $('#mMaxLoss').value = h && h.max_loss != null ? String(h.max_loss) : '-1';
   $('#mMaintEnabled').checked = !!(h && h.maint_enabled);
   $('#mMaintStart').value = h ? (h.maint_start || '') : '';
   $('#mMaintEnd').value = h ? (h.maint_end || '') : '';
@@ -682,6 +693,7 @@ $('#mSave').addEventListener('click', async () => {
     interval_s: +$('#mInterval').value, retries: +$('#mRetries').value,
     grp: $('#mGroup').value.trim(), notify: $('#mNotify').value,
     severity: $('#mSeverity').value, notify_recovery: +$('#mNotifyRecovery').value,
+    max_latency: +$('#mMaxLatency').value, max_loss: +$('#mMaxLoss').value,
     maint_enabled: $('#mMaintEnabled').checked ? 1 : 0,
     maint_start: $('#mMaintStart').value, maint_end: $('#mMaintEnd').value
   });
@@ -720,22 +732,24 @@ function renderRecords() {
   tbody.innerHTML = pg.rows.map(r => {
     const ev = r.event === 'down'
       ? '<span class="lvl down"><i></i>掉线</span>'
-      : '<span class="lvl rec"><i></i>恢复</span>';
-    // 只有 ended_at=0 的 down 记录才是真「进行中」；已恢复的 down 与 up 记录都显示实际时长
-    const ongoing = r.event === 'down' && !(r.ended_at > 0 || r.duration_s != null);
+      : r.event === 'degraded'
+        ? '<span class="lvl deg"><i></i>劣化</span>'
+        : '<span class="lvl rec"><i></i>恢复</span>';
+    // 只有 ended_at=0 的 down/degraded 记录才是真「进行中」；已闭合的记录显示实际时长
+    const ongoing = (r.event === 'down' || r.event === 'degraded') && !(r.ended_at > 0 || r.duration_s != null);
     const dur = ongoing ? '进行中' : '已恢复';
     const durSec = ongoing
       ? Math.max(0, Math.floor((Date.now() - (r.start_at || r.created_at)) / 1000))
       : (r.duration_s || 0);
     const durText = `<span style="color:${ongoing ? 'var(--amber)' : 'var(--green)'}">${fmtDur(durSec)}</span>`;
-    const resendBtn = r.event === 'down'
+    const resendBtn = (r.event === 'down' || r.event === 'degraded')
       ? `<button type="button" class="op" data-resend="${r.id}" title="用当前通知配置重新发送这条报警">↻ 补发</button>`
       : '<span class="dur">—</span>';
     const ackCell = r.acked
       ? `<span class="ack-yes" data-ack="${r.id}" title="点击查看/编辑">✓ 已处理</span>${r.note ? `<span class="ack-note" title="${esc(r.note)}">${esc(r.note)}</span>` : ''}`
       : `<span class="ack-no" data-ack="${r.id}" title="点击标记已处理并写备注">＋ 标记处理</span>`;
     const notifyTimes = r.notify_count ? `<span class="dur" title="已通知 ${r.notify_count} 次"> (${r.notify_count}次)</span>` : '';
-    return `<tr class="${r.event === 'down' && r.created_at > Date.now() - 86400000 ? 'hl' : ''}">
+    return `<tr class="${(r.event === 'down' || r.event === 'degraded') && r.created_at > Date.now() - 86400000 ? 'hl' : ''}">
       <td>${ev}</td><td>${sevHtml(r.severity)}</td><td>${esc(r.host_name)}</td>
       <td style="font-family:Consolas,monospace">${esc(r.host_addr)}</td>
       <td>${fmtTs(r.start_at)}</td><td class="dur">${dur}</td><td class="dur">${durText}</td>
@@ -763,7 +777,7 @@ $('#recFilter').addEventListener('change', loadRecords);
 $('#btnExportCsv').addEventListener('click', () => {
   const rows = [['事件', '级别', '主机', '地址', '开始时间', '状态', '持续时间', '持续秒', '邮件状态', '微信状态', '通知次数', '已处理', '备注']];
   for (const r of state.records) {
-    const ongoing = r.event === 'down' && !(r.ended_at > 0 || r.duration_s != null);
+    const ongoing = (r.event === 'down' || r.event === 'degraded') && !(r.ended_at > 0 || r.duration_s != null);
     const sec = ongoing
       ? Math.max(0, Math.floor((Date.now() - (r.start_at || r.created_at)) / 1000))
       : (r.duration_s || 0);
@@ -898,6 +912,8 @@ async function loadSettings() {
     $('#setInterval').value = s.check_interval;
     $('#setRetries').value = s.retries;
     $('#setKeepDays').value = s.keep_days;
+    $('#setLatencyMs').value = s.latency_threshold_ms != null ? s.latency_threshold_ms : '0';
+    $('#setLossPct').value = s.loss_threshold_pct != null ? s.loss_threshold_pct : '0';
     $('#setMailEnabled').checked = s.mail_enabled === '1';
     $('#setSmtpHost').value = s.smtp_host;
     $('#setSmtpPort').value = s.smtp_port;
@@ -958,7 +974,9 @@ function collectProbe() {
   return JSON.stringify({
     check_interval: +$('#setInterval').value,
     retries: +$('#setRetries').value,
-    keep_days: +$('#setKeepDays').value
+    keep_days: +$('#setKeepDays').value,
+    latency_threshold_ms: +$('#setLatencyMs').value,
+    loss_threshold_pct: +$('#setLossPct').value
   });
 }
 function collectMail() {
@@ -1141,10 +1159,13 @@ $('#ackSave').addEventListener('click', async () => {
 
 // ---------- 延迟 / 丢包曲线 ----------
 let chartHostId = null;
+let chartThreshold = 0; // 当前查看设备的有效延迟上限（ms），0=未启用
 async function openChart(hostId) {
   chartHostId = hostId;
   const h = state.hosts.find(x => x.id === hostId);
   $('#chartTitle').textContent = `延迟 / 丢包趋势 — ${h ? esc(h.name) : '#' + hostId}`;
+  const defs = await ensureDefaults();
+  chartThreshold = h && h.max_latency >= 0 ? h.max_latency : defs.latency;
   $('#chartModal').style.display = 'flex';
   await loadChart();
 }
@@ -1177,7 +1198,7 @@ function drawChart(points, hours) {
   const times = points.map(p => p.ts);
   const tMin = Math.min(...times), tMax = Math.max(...times);
   const latencies = points.filter(p => p.ok && p.latency != null).map(p => p.latency);
-  const maxLat = Math.max(10, ...latencies) * 1.15;
+  const maxLat = Math.max(10, chartThreshold || 0, ...latencies) * 1.15;
   const x = ts => padL + (tMax === tMin ? iw / 2 : (ts - tMin) / (tMax - tMin) * iw);
   const y = lat => padT + ih - (lat / maxLat) * ih;
   const parts = [];
@@ -1197,6 +1218,12 @@ function drawChart(points, hours) {
     if (!p.ok) {
       parts.push(`<line x1="${x(p.ts)}" y1="${padT}" x2="${x(p.ts)}" y2="${padT + ih}" stroke="rgba(255,77,90,.35)" stroke-width="1"/>`);
     }
+  }
+  // 延迟阈值虚线（启用时）
+  if (chartThreshold > 0) {
+    const ty = y(chartThreshold);
+    parts.push(`<line x1="${padL}" y1="${ty.toFixed(1)}" x2="${W - padR}" y2="${ty.toFixed(1)}" stroke="#f5a623" stroke-width="1" stroke-dasharray="5 4"/>`);
+    parts.push(`<text x="${W - padR - 4}" y="${(ty - 4).toFixed(1)}" fill="#f5a623" font-size="10" text-anchor="end">阈值 ${chartThreshold}ms</text>`);
   }
   // 延迟折线
   const line = points.filter(p => p.ok && p.latency != null).map((p, i) => `${i ? 'L' : 'M'}${x(p.ts).toFixed(1)},${y(p.latency).toFixed(1)}`).join(' ');

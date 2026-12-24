@@ -10,6 +10,8 @@ const DEFAULT_SETTINGS = {
   check_interval: '30',     // 探测间隔（秒）
   retries: '3',             // 连续失败多少次判定掉线
   keep_days: '90',          // 报警记录保留天数
+  latency_threshold_ms: '0', // 全局延迟上限（ms），0=关闭
+  loss_threshold_pct: '0',  // 全局丢包率上限（%），0=关闭
   mail_enabled: '0',
   smtp_host: '',
   smtp_port: '465',
@@ -78,7 +80,11 @@ function initDb(dataDir) {
       last_latency REAL,
       last_check INTEGER NOT NULL DEFAULT 0,
       creator TEXT DEFAULT '',
-      created_at INTEGER NOT NULL
+      created_at INTEGER NOT NULL,
+      max_latency INTEGER NOT NULL DEFAULT -1,  -- -1=跟随全局 0=关闭 >0=延迟上限 ms
+      max_loss INTEGER NOT NULL DEFAULT -1,     -- -1=跟随全局 0=关闭 >0=丢包率上限 %
+      quality INTEGER NOT NULL DEFAULT 0,       -- 0=正常 1=在线但质量劣化（不影响 status）
+      quality_since INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS records (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -133,6 +139,11 @@ function initDb(dataDir) {
   // 多端口候选：逗号分隔（如 "80,443,8080"）。跨网段 + ICMP 受限时的实用方案：
   // 任一端口有响应即判定在线。旧数据只有 port 单值，保持兼容（port 仍生效）。
   if (!hostCols.includes('ports')) db.exec("ALTER TABLE hosts ADD COLUMN ports TEXT NOT NULL DEFAULT ''");
+  // 质量阈值：沿用 notify_recovery 的三态约定（-1=跟随全局 0=关闭 >0=自定义）
+  if (!hostCols.includes('max_latency')) db.exec("ALTER TABLE hosts ADD COLUMN max_latency INTEGER NOT NULL DEFAULT -1");
+  if (!hostCols.includes('max_loss')) db.exec("ALTER TABLE hosts ADD COLUMN max_loss INTEGER NOT NULL DEFAULT -1");
+  if (!hostCols.includes('quality')) db.exec("ALTER TABLE hosts ADD COLUMN quality INTEGER NOT NULL DEFAULT 0");
+  if (!hostCols.includes('quality_since')) db.exec("ALTER TABLE hosts ADD COLUMN quality_since INTEGER NOT NULL DEFAULT 0");
 
   const recCols = db.prepare('PRAGMA table_info(records)').all().map(c => c.name);
   if (!recCols.includes('severity')) db.exec("ALTER TABLE records ADD COLUMN severity TEXT DEFAULT ''");
