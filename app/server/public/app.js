@@ -12,14 +12,22 @@ const API = (function () {
   return (m ? m[1] : '') + '/api';
 })();
 const TOKEN_KEY = 'ipwatch_token';
+const IDLE_MS = 30 * 60 * 1000; // 30 分钟无用户操作自动锁定（与服务端 SESSION_IDLE_MS 一致）
 
 const $ = s => document.querySelector(s);
 const state = {
   view: 'overview', hosts: [], summary: null, records: [], recordsTotal: 0, feed: { rows: [], inWindow: 0, hidden: 0 }, editingId: null, timer: null, needSetup: false,
+  locked: false, lastActivity: Date.now(),
   page: { hosts: 1, down: 1, records: 1 },
   filter: { q: '', grp: '' },
   defaults: null   // 新设备默认值（来自系统设置的全局探测参数），惰性加载一次
 };
+
+// 用户交互（点击/键盘/鼠标/滚动/触摸）刷新本地空闲计时；服务端由非轮询请求续期
+function touchActivity() { state.lastActivity = Date.now(); }
+for (const ev of ['click', 'keydown', 'mousemove', 'scroll', 'touchstart', 'wheel']) {
+  window.addEventListener(ev, touchActivity, { passive: true });
+}
 
 // 读取系统设置里的全局探测参数，作为「添加 IP」的新设备默认值。
 // 只影响新增设备，不动已存在设备各自的间隔/判定值。
@@ -205,10 +213,13 @@ function toast(msg, ms = 2400) {
 }
 
 async function api(path, opts) {
+  const autoPoll = !!(opts && opts.autoPoll);
   const headers = Object.assign(
     opts && opts.body ? { 'Content-Type': 'application/json' } : {},
+    autoPoll ? { 'X-Auto-Poll': '1' } : {},
     token() ? { 'X-Auth-Token': token() } : {}
   );
+  if (!autoPoll) touchActivity();
   // credentials:'same-origin' —— 统一网关模式下必须带上同源 Cookie，
   // 网关据此识别 NAS 登录态并转发用户身份 Header；缺少它会被网关判为未登录。
   const res = await fetch(API + path, { credentials: 'same-origin', ...(opts || {}), headers });
@@ -271,6 +282,9 @@ $('#setupPwd2').addEventListener('keydown', e => { if (e.key === 'Enter') $('#se
 
 // ---------- 访问密码锁 ----------
 function showLock() {
+  if (state.needSetup) return;
+  setToken('');           // 会话已过期/失效，立即清掉本地凭证，避免继续带旧 token 请求
+  state.locked = true;
   $('#lockModal').style.display = 'flex';
   $('#lockPwd').focus();
 }
@@ -286,6 +300,8 @@ async function authCheck() {
     } finally { clearTimeout(timer); }
     if (d.needSetup) { showSetup(); return false; }
     if (d.locked && !d.authed) { showLock(); return false; }
+    state.locked = false;
+    state.lastActivity = Date.now();
     return true;
   } catch (e) {
     // 网络异常/超时：明确提示，避免静默白屏让用户以为应用坏了。
@@ -314,6 +330,8 @@ $('#lockGo').addEventListener('click', async () => {
     const d = await r.json();
     if (d.ok) {
       setToken(d.token || '');
+      state.locked = false;
+      state.lastActivity = Date.now();
       $('#lockModal').style.display = 'none';
       $('#lockUser').value = ''; $('#lockPwd').value = '';
       $('#lockResult').innerHTML = '';
@@ -346,9 +364,9 @@ $('#nav').addEventListener('click', e => {
 });
 
 // ---------- 数据刷新 ----------
-async function refreshAll() {
+async function refreshAll(opts) {
   try {
-    const [summary, hosts] = await Promise.all([api('/summary'), api('/hosts')]);
+    const [summary, hosts] = await Promise.all([api('/summary', opts), api('/hosts', opts)]);
     state.summary = summary;
     state.hosts = hosts;
     syncGroupFilter();
@@ -356,7 +374,7 @@ async function refreshAll() {
     renderHosts();
     renderDownList();
     // 实时事件流：服务端已按近 24 小时窗口过滤，只取窗口内的掉线事件
-    const feed = await api('/feed?hours=24&limit=200');
+    const feed = await api('/feed?hours=24&limit=200', opts);
     state.feed = feed || { rows: [], inWindow: 0, hidden: 0 };
     renderFeed();
     const badge = $('#navAlertBadge');
@@ -708,11 +726,11 @@ $('#mSave').addEventListener('click', async () => {
 });
 
 // ---------- 报警记录 ----------
-async function loadRecords() {
+async function loadRecords(opts) {
   const type = $('#recFilter').value;
   try {
     // _meta=1 返回 {rows, total}：total 是真实总条数，用于分页条显示正确的页数
-    const d = await api(`/records?limit=500&_meta=1${type ? '&type=' + type : ''}`);
+    const d = await api(`/records?limit=500&_meta=1${type ? '&type=' + type : ''}`, opts);
     state.records = d && d.rows ? d.rows : (Array.isArray(d) ? d : []);
     state.recordsTotal = d && d.total != null ? d.total : state.records.length;
     renderRecords();
@@ -1264,7 +1282,10 @@ function drawChart(points, hours) {
   refreshAll();
 
   state.timer = setInterval(() => {
-    if (state.view === 'overview' || state.view === 'hosts') refreshAll();
-    if (state.view === 'records') loadRecords(); // 进行中的报警持续时长实时更新
+    if (state.locked || state.needSetup || $('#lockModal').style.display === 'flex') return;
+    if (Date.now() - state.lastActivity >= IDLE_MS) { showLock(); return; }
+    const opts = { autoPoll: true }; // 定时刷新不续期服务端会话，30 分钟无操作即锁定
+    if (state.view === 'overview' || state.view === 'hosts') refreshAll(opts);
+    if (state.view === 'records') loadRecords(opts); // 进行中的报警持续时长实时更新
   }, 10000);
 })();

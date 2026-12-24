@@ -325,28 +325,41 @@ function maskSettings() {
 
 // ---------- 访问控制（端口模式下局域网直达，提供应用级口令保护） ----------
 // 两类凭证：① 访问密码（全局） ② 用户账户（用户名+密码）。任一通过即可。
-const sessionTokens = new Set();
+// 会话只存内存：应用重启后全部失效，必须由用户重新登录；不再保留由访问密码
+// 派生的固定兼容 token（它会导致重启后长期免登录）。
+// 空闲超时 30 分钟：只有用户主动操作才刷新活动时间，后台自动轮询不续期。
+const SESSION_IDLE_MS = 30 * 60 * 1000;
+const sessionTokens = new Map(); // token -> lastActiveMs
 const userHash = (u, p) => crypto.createHash('sha256').update(`ipwatch-user|${u}|${p}`).digest('hex');
-const legacyToken = () => {
-  const pwd = getSetting('access_password');
-  return pwd ? crypto.createHash('sha256').update('ipwatch|' + pwd).digest('hex') : '';
-};
 
 function isAuthed(req) {
   const token = String(req.headers['x-auth-token'] || '');
-  if (sessionTokens.has(token)) return true;
-  const expect = legacyToken();
-  // 兼容重启前的旧会话 token（由访问密码派生）
-  if (expect && token.length === expect.length && crypto.timingSafeEqual(Buffer.from(token), Buffer.from(expect))) return true;
+  const last = token ? sessionTokens.get(token) : undefined;
+  if (last != null) {
+    const now = Date.now();
+    if (now - last > SESSION_IDLE_MS) {
+      sessionTokens.delete(token);
+      return false;
+    }
+    // 后台轮询只读取数据，不算用户活动，不延长会话有效期
+    if (req.headers['x-auto-poll'] !== '1') sessionTokens.set(token, now);
+    return true;
+  }
   // 无密码且无用户 = 不锁定
-  return !expect && countUsers() === 0;
+  return !getSetting('access_password') && countUsers() === 0;
 }
 
 function issueToken() {
   const t = crypto.randomBytes(32).toString('hex');
-  sessionTokens.add(t);
+  sessionTokens.set(t, Date.now());
   return t;
 }
+
+// 定期清理空闲超时的会话，避免内存里堆积无效 token
+setInterval(() => {
+  const now = Date.now();
+  for (const [t, last] of sessionTokens) if (now - last > SESSION_IDLE_MS) sessionTokens.delete(t);
+}, 5 * 60 * 1000).unref();
 
 function validateHost(body) {
   const name = String(body.name || '').trim().slice(0, 64);
