@@ -69,13 +69,37 @@ jobs:
           test -f "$FPK" || { echo "FPK not found: $FPK"; exit 1; }
           TAG="v${VERSION}"
           ASSET="ipwatch_v${VERSION}.fpk"
+          SHA=$(sha256sum "$FPK" | awk '{print $1}')
+          SIZE_KB=$(awk "BEGIN{printf \"%.1f\", $(stat -c%s "$FPK")/1024}")
+          PLATFORM=$(grep -E '^platform\s*=' manifest | head -1 | sed -E 's/^[^=]*=\s*//')
+          PLATFORM=${PLATFORM:-all}
+          BODY=$(cat <<'EOF'
+          ## 安装包
+
+          | 平台 | 文件 | 大小 | SHA256 |
+          |---|---|---|---|
+          | __PLATFORM__ | `__ASSET__` | __SIZE__ KB | `__SHA__` |
+
+          > 签名：fnOS 开发者证书（RSA-SHA256），META-INF 签名三件齐全。
+          > 依赖：nodejs_v22；数据存本地 SQLite，不接云服务。
+
+          ## 本次更新
+
+          __NOTES__
+          EOF
+          )
+          BODY=${BODY//__PLATFORM__/$PLATFORM}
+          BODY=${BODY//__ASSET__/$ASSET}
+          BODY=${BODY//__SIZE__/$SIZE_KB}
+          BODY=${BODY//__SHA__/$SHA}
+          BODY=${BODY//__NOTES__/$NOTES}
           if gh release view "$TAG" >/dev/null 2>&1; then
-            # Release 已存在：替换同名资产，使重新打包（例如下次改用签名包）能生效。
-            # 只删除同名 FPK 资产，不影响 Release 本体与其他附件。
-            echo "Release $TAG exists; replacing asset $ASSET if present."
+            # Release 已存在：替换同名资产并同步刷新正文里的哈希，避免说明与资产不一致。
+            echo "Release $TAG exists; replacing asset $ASSET and refreshing notes."
             gh release delete-asset "$TAG" "$ASSET" --yes >/dev/null 2>&1 || true
             gh release upload "$TAG" "$FPK#$ASSET" --clobber
+            gh release edit "$TAG" --title "IPwatch $TAG" --notes "$BODY"
           else
-            gh release create "$TAG" "$FPK#$ASSET" --title "IPwatch $TAG" --notes "$NOTES" --target "$GITHUB_SHA"
+            gh release create "$TAG" "$FPK#$ASSET" --title "IPwatch $TAG" --notes "$BODY" --target "$GITHUB_SHA"
             echo "Published $TAG with $FPK"
           fi
