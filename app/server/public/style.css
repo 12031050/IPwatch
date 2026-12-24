@@ -40,6 +40,9 @@ body{background:var(--bg);color:var(--txt);display:flex;overflow:hidden;}
    框用 flex:1 吃掉剩余高度，真正平铺到底，不再用硬编码估值。
    max-height 兜住「内容比视口高」的情况：内部滚动，不把整个视图撑出视口。 */
 #view-overview,#view-hosts,#view-records{display:flex;flex-direction:column;min-height:calc(100vh - 48px);max-height:calc(100vh - 48px);}
+#view-overview{position:relative;}
+#view-overview > .code-canvas{position:absolute;inset:0;z-index:2;pointer-events:none;}
+#view-overview > :not(.code-canvas){position:relative;z-index:1;}
 #view-overview > .top,#view-hosts > .top,#view-records > .top,#view-overview > .stats{flex-shrink:0;}
 /* 总览布局：两个栏目等高并撑满可视区域，内容超出在栏目内部滚动 */
 /* 右侧事件流宽度 = 统计卡宽度（4 列等宽、gap 14px），与「今日报警」卡片左右边缘对齐 */
