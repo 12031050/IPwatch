@@ -61,6 +61,8 @@ h2::before{content:"";width:4px;height:21px;background:var(--blue);border-radius
 .shot .hd{padding:12px 16px;border-bottom:1px solid var(--line);font-size:14px;font-weight:600;display:flex;align-items:center;gap:9px}
 .shot .hd i{width:6px;height:6px;border-radius:50%;background:var(--green);font-style:normal}
 .shot img{display:block;width:100%;height:auto;background:#0a0e14}
+.shot.card{border:0;background:transparent;border-radius:0}
+.shot.card img{border-radius:12px}
 
 /* 安装步骤 */
 .steps{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
@@ -150,10 +152,10 @@ footer a:hover{color:var(--blue)}
   <div class="container">
     <h2>界面预览</h2>
     <div class="shots">
-      <div class="shot"><div class="hd"><i></i>监控总览</div><img src="app/server/public/intro/01-overview.png" alt="监控总览"></div>
-      <div class="shot"><div class="hd"><i></i>设备管理</div><img src="app/server/public/intro/02-hosts.png" alt="设备管理"></div>
-      <div class="shot"><div class="hd"><i></i>报警记录</div><img src="app/server/public/intro/03-records.png" alt="报警记录"></div>
-      <div class="shot"><div class="hd"><i></i>通知渠道</div><img src="app/server/public/intro/04-notify.png" alt="通知渠道"></div>
+      <div class="shot card"><img src="store-intro/intro-1-overview.png" alt="主机在线状态，一眼尽在掌握"></div>
+      <div class="shot card"><img src="store-intro/intro-2-hosts.png" alt="ICMP / TCP / ARP 三级探测，端口可留空"></div>
+      <div class="shot card"><img src="store-intro/intro-4-records.png" alt="告警留痕可追溯，数据全存本地"></div>
+      <div class="shot card"><img src="store-intro/intro-3-notify.png" alt="掉线即刻推送，邮件与 Webhook 全覆盖"></div>
     </div>
   </div>
 </section>

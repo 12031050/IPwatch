@@ -71,37 +71,23 @@ IPwatch 是一个运行在飞牛 fnOS 上的第三方应用，对标 Zabbix 的�
 
 ---
 
-## 应用介绍图（应用中心素材）
-
-4 张 1920 × 1080 px PNG（单张 < 5 MB），可直接上传至飞牛开发者中心「应用介绍」轮播图位；由 `scripts/gen-intro-cards.py` 基于真实界面生成。
-
-![主机在线状态，一眼尽在掌握](store-intro/intro-1-overview.png)
-
-![ICMP / TCP / ARP 三级探测，端口可留空](store-intro/intro-2-hosts.png)
-
-![掉线即刻推送，邮件与 Webhook 全覆盖](store-intro/intro-3-notify.png)
-
-![告警留痕可追溯，数据全存本地](store-intro/intro-4-records.png)
-
----
-
 ## 界面预览
 
 **监控总览** — 在线 / 掉线统计、掉线主机列表、实时事件流
 
-![监控总览](app/server/public/intro/01-overview.png)
+![监控总览](store-intro/intro-1-overview.png)
 
 **设备管理** — 增删改查、分组、告警级别、通知方式、维护窗口
 
-![设备管理](app/server/public/intro/02-hosts.png)
+![设备管理](store-intro/intro-2-hosts.png)
 
 **报警记录** — 级别、持续时间、通知结果、处理备注、补发
 
-![报警记录](app/server/public/intro/03-records.png)
+![报警记录](store-intro/intro-4-records.png)
 
 **通知渠道** — 邮件 / Webhook 配置、告警策略、恢复通知
 
-![通知渠道](app/server/public/intro/04-notify.png)
+![通知渠道](store-intro/intro-3-notify.png)
 
 ---
 
