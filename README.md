@@ -29,7 +29,7 @@
 
 - [仓库内安装包文件](dist/)（在 GitHub 文件列表中打开后点 `Download raw file`）
 - [Tags / Releases](../../releases)：已推送 `v1.0.0` 标签，后续版本将在此发布
-- 历史版本与变更说明见 [manifest](manifest) 中的 `changelog` 字段
+- 当前版本更新说明见 [manifest](manifest) 中的 `changelog` 字段；完整历史见 [CHANGELOG.md](CHANGELOG.md)
 - 也可从 [GitHub Pages 下载页](https://12031050.github.io/IPwatch/) 获取
 
 ---
@@ -68,6 +68,20 @@ IPwatch 是一个运行在飞牛 fnOS 上的第三方应用，对标 Zabbix 的�
 - **邮箱打码显示**：敏感信息脱敏展示
 - **备份 / 还原**：系统设置内一键导出 / 导入配置与数据
 - **数据自动清理**：按保留天数自动清理过期报警记录
+
+---
+
+## 应用介绍图（应用中心素材）
+
+4 张 1920 × 1080 px PNG（单张 < 5 MB），可直接上传至飞牛开发者中心「应用介绍」轮播图位；由 `scripts/gen-intro-cards.py` 基于真实界面生成。
+
+![主机在线状态，一眼尽在掌握](store-intro/intro-1-overview.png)
+
+![ICMP / TCP / ARP 三级探测，端口可留空](store-intro/intro-2-hosts.png)
+
+![掉线即刻推送，邮件与 Webhook 全覆盖](store-intro/intro-3-notify.png)
+
+![告警留痕可追溯，数据全存本地](store-intro/intro-4-records.png)
 
 ---
 
@@ -167,7 +181,7 @@ ipwatch/
 
 当前版本：**v1.0.0**
 
-完整更新记录见 [manifest](manifest) 中的 `changelog` 字段。
+当前版本更新说明见 [manifest](manifest) 中的 `changelog` 字段；完整更新记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ---
 
