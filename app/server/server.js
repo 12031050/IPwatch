@@ -15,8 +15,29 @@ const GATEWAY_PREFIX = process.env.GATEWAY_PREFIX || '/app/ipwatch';
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
-// 取本机局域网 IPv4，供「关于」面板显示内网直连地址（动态取自本机网卡，不硬编码 IP）。
-// 跳过回环与常见虚拟网卡，优先 192.168 / 10 / 172.16-31 私有网段。
+// 解析系统默认路由所在网卡（Linux 读 /proc/net/route，零依赖、无需 sudo）。
+// 多默认路由时取 metric 最小的那条，与内核选路一致。
+function defaultRouteIface() {
+  try {
+    const lines = fs.readFileSync('/proc/net/route', 'utf8').trim().split('\n').slice(1);
+    let best = null;
+    for (const line of lines) {
+      const f = line.trim().split(/\s+/);
+      if (f.length < 8) continue;
+      const [iface, dest, , flags, , , metricHex] = f;
+      if (dest !== '00000000') continue;                 // 目标 0.0.0.0 即默认路由
+      if (!(parseInt(flags, 16) & 0x1)) continue;        // RTF_UP
+      const metric = parseInt(metricHex, 10) || 0;
+      if (!best || metric < best.metric) best = { iface, metric };
+    }
+    return best ? best.iface : '';
+  } catch (_) { return ''; }
+}
+
+// 取本机内网 IPv4，供「关于」面板显示内网直连地址（动态取自本机，不硬编码 IP）。
+// 规则：① 有默认网关（默认路由）→ 取默认路由所在网卡的 IP；
+// ② 无默认网关、只插一个网口 → 取该网口；
+// ③ 无默认网关、插多个网口 → 按系统网卡顺序取第一个有 IPv4 的网口。
 function lanAddress() {
   const ifs = os.networkInterfaces() || {};
   const candidates = [];
@@ -27,11 +48,22 @@ function lanAddress() {
       const a = it.address;
       const pri = /^192\.168\./.test(a) ? 3
         : (/^10\./.test(a) || /^172\.(1[6-9]|2\d|3[01])\./.test(a)) ? 2 : 1;
-      candidates.push({ address: a, pri });
+      candidates.push({ name, address: a, pri });
     }
   }
-  candidates.sort((x, y) => y.pri - x.pri);
-  return candidates.length ? candidates[0].address : '';
+  if (!candidates.length) return '';
+
+  const defName = defaultRouteIface();
+  if (defName) {
+    const onDefault = candidates.filter(c => c.name === defName);
+    if (onDefault.length) {
+      onDefault.sort((x, y) => y.pri - x.pri);
+      return onDefault[0].address;
+    }
+  }
+  // 无默认路由（或默认路由网卡暂无 IPv4）：保持 os.networkInterfaces() 的系统枚举顺序，
+  // 单网口即该网口，多网口即第一个插好且有 IPv4 的网口，不按网段优先级重排。
+  return candidates[0].address;
 }
 
 // 从 manifest 读取版本号，避免多处硬编码导致与应用实际版本不一致。
